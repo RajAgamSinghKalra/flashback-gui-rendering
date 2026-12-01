@@ -4,6 +4,7 @@ import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.compat.CameraModCompatibility;
 import com.moulberry.flashback.packet.FlashbackCameraState;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.Entity;
@@ -13,56 +14,63 @@ import org.jetbrains.annotations.Nullable;
 public class RecordedCameraRenderState {
 
     private static @Nullable Scope activeScope = null;
-    private static @Nullable FlashbackCameraState.Sample lastAppliedSample = null;
-    private static double lastAppliedSampleTime = Double.NaN;
+    private static int lastSeekGeneration = -1;
     private static int cameraEntitySubmitCount = 0;
+    private static @Nullable FlashbackCameraState.Sample viewSample;
+    private static boolean frameStarted;
 
-    public static @Nullable FlashbackCameraState.Sample applyForRenderFrame(float partialTick, String reason) {
-        if (!Flashback.isInReplay()) {
-            endRenderFrame();
-            return null;
+    public static void beginRenderFrame(float partialTick) {
+        endRenderFrame();
+        if (!Flashback.isInReplay()) return;
+        frameStarted = true;
+
+        FlashbackCameraState.Sample sample = CameraStateHandler.getRecordedSample(partialTick);
+        if (sample == null) return;
+        boolean recordedView = CameraStateHandler.shouldUseRecordedView();
+        Entity entity = CameraStateHandler.resolveCameraEntity(sample);
+        if (entity == null) return;
+
+        if (recordedView) {
+            viewSample = sample;
+            CameraStateHandler.applyCameraType(sample);
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.getCameraEntity() != entity) minecraft.setCameraEntity(entity);
         }
 
-        FlashbackCameraState.Sample sample = CameraStateHandler.getOwnershipSample(partialTick);
-        if (sample == null) {
-            endRenderFrame();
-            return null;
+        var server = Flashback.getReplayServer();
+        if (server != null && lastSeekGeneration != server.getSeekGeneration()) {
+            lastSeekGeneration = server.getSeekGeneration();
+            CameraModCompatibility.resetRealCameraSmoothing("recorded camera discontinuity");
         }
-
-        Minecraft minecraft = Minecraft.getInstance();
-        CameraStateHandler.applyCameraType(sample);
-        Entity entity = CameraStateHandler.applyCameraEntity(sample);
-        if (entity == null) {
-            return sample;
-        }
-
-        if (!Double.isFinite(lastAppliedSampleTime)) {
-            CameraModCompatibility.resetRealCameraSmoothing("first recorded camera sample");
-        } else if (Math.abs(sample.sampleTime() - lastAppliedSampleTime) > 2.0) {
-            CameraModCompatibility.resetRealCameraSmoothing("camera sample jump from " + String.format("%.3f", lastAppliedSampleTime) + " to " + String.format("%.3f", sample.sampleTime()));
-        }
-        lastAppliedSampleTime = sample.sampleTime();
-        lastAppliedSample = sample;
-
-        if (activeScope == null || activeScope.entity != entity) {
-            endRenderFrame();
+        if (recordedView || sample.hasEntityPose()) {
             activeScope = new Scope(entity);
+            CameraStateHandler.applyRecordedEntityPose(sample, entity);
         }
-
-        CameraStateHandler.applyRecordedEntityPose(sample, entity);
-        CameraModStateHandler.applyForCameraEntity(partialTick, sample);
-        if (minecraft.getCameraEntity() != entity) {
-            minecraft.setCameraEntity(entity);
-        }
-        return sample;
+        if (recordedView) CameraModStateHandler.applyForCameraEntity(partialTick, sample);
     }
 
-    public static void beginEntityExtraction(float partialTick) {
+    public static @Nullable FlashbackCameraState.Sample getViewSample() {
+        return viewSample;
+    }
+
+    public static void beginEntitySubmission() {
         cameraEntitySubmitCount = 0;
-        applyForRenderFrame(partialTick, "LevelExtractor.extract");
+    }
+
+    public static boolean isRecordedAvatar(Entity entity) {
+        if (!(entity instanceof RemotePlayer)) return false;
+        if (activeScope != null && activeScope.entity == entity) return true;
+        var server = Flashback.getReplayServer();
+        return server != null && entity.getId() == server.getLocalPlayerId();
+    }
+
+    public static void ensureRenderFrame(float partialTick) {
+        if (!frameStarted) beginRenderFrame(partialTick);
     }
 
     public static void endRenderFrame() {
+        frameStarted = false;
+        viewSample = null;
         if (activeScope != null) {
             activeScope.restore();
             activeScope = null;
@@ -71,19 +79,18 @@ public class RecordedCameraRenderState {
     }
 
     public static @Nullable Entity getEffectiveCameraEntity() {
-        if (activeScope != null && !activeScope.entity.isRemoved()) {
+        if (viewSample != null && activeScope != null && !activeScope.entity.isRemoved()) {
             return activeScope.entity;
         }
         return Minecraft.getInstance().getCameraEntity();
     }
 
-    public static boolean shouldSubmitEntityRenderState(EntityRenderState renderState) {
+    public static boolean shouldSubmitEntityRenderState(EntityRenderState renderState, boolean firstPerson) {
         if (!Flashback.isInReplay()) {
             return true;
         }
 
-        Minecraft minecraft = Minecraft.getInstance();
-        if (!minecraft.options.getCameraType().isFirstPerson()) {
+        if (!firstPerson) {
             return true;
         }
 
@@ -108,19 +115,9 @@ public class RecordedCameraRenderState {
         return false;
     }
 
-    public static boolean hasRecordedCameraSampleNear(double sampleTime, double maxDistanceTicks) {
-        return CameraStateHandler.hasSampleForTime(sampleTime, maxDistanceTicks);
-    }
-
-    public static @Nullable FlashbackCameraState.Sample getLastAppliedSample() {
-        return lastAppliedSample;
-    }
-
     public static void reset() {
         endRenderFrame();
-        lastAppliedSample = null;
-        lastAppliedSampleTime = Double.NaN;
-        cameraEntitySubmitCount = 0;
+        lastSeekGeneration = -1;
     }
 
     private static class Scope {

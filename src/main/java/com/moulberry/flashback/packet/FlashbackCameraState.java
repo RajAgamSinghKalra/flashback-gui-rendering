@@ -32,6 +32,11 @@ public record FlashbackCameraState(int version, List<Sample> samples) implements
                          float fov, int compatibilityFlags,
                          boolean hasEntityPose, double entityX, double entityY, double entityZ,
                          float entityYaw, float entityPitch, float entityHeadYaw, float entityBodyYaw) {
+        public Sample atTime(double time, float partialTick) {
+            return new Sample(partialTick, time, cameraType, detached, cameraEntityUuid,
+                x, y, z, qx, qy, qz, qw, fov, compatibilityFlags, hasEntityPose,
+                entityX, entityY, entityZ, entityYaw, entityPitch, entityHeadYaw, entityBodyYaw);
+        }
     }
 
     public static class CameraStateStreamCodec implements StreamCodec<FriendlyByteBuf, FlashbackCameraState> {

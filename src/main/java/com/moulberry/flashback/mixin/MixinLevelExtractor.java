@@ -1,17 +1,20 @@
 package com.moulberry.flashback.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.moulberry.flashback.visuals.RecordedCameraRenderState;
+import net.minecraft.client.renderer.LevelRenderer;
 import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.ext.RemotePlayerExt;
 import com.moulberry.flashback.IrisShaderCompatibility;
 import com.moulberry.flashback.state.EditorState;
 import com.moulberry.flashback.state.EditorStateManager;
-import com.moulberry.flashback.visuals.RecordedCameraRenderState;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.Lightmap;
@@ -53,11 +56,6 @@ public abstract class MixinLevelExtractor {
     @Final
     private Minecraft minecraft;
 
-    @Inject(method = "extract", at = @At("HEAD"))
-    public void flashback$applyRecordedCameraRenderState(DeltaTracker deltaTracker, Camera camera, float partialTickTime, CallbackInfo ci) {
-        RecordedCameraRenderState.beginEntityExtraction(partialTickTime);
-    }
-
     @Inject(method = "extractBlockDestroyAnimation", at = @At("HEAD"), cancellable = true, require = 0)
     public void renderBlockDestroyAnimation(CallbackInfo ci) {
         if (!IrisShaderCompatibility.shouldAllowVisualOverrides("block destroy animation filter")) {
@@ -71,10 +69,21 @@ public abstract class MixinLevelExtractor {
         }
     }
 
+    @WrapOperation(method = "isEntityVisible", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/renderer/LevelRenderer;isSectionCompiledAndVisible(Lnet/minecraft/core/BlockPos;J)Z"))
+    private boolean flashback$checkRecordedAvatarSection(LevelRenderer renderer, BlockPos pos, long fade, Operation<Boolean> original,
+                                           @Local(argsOnly = true) Entity entity) {
+        if (original.call(renderer, pos, fade)) return true;
+        // The avatar is already tracked and passed the usual entity and frustum tests.
+        // Let the depth buffer occlude it while the loaded section's mesh catches up.
+        return RecordedCameraRenderState.isRecordedAvatar(entity) && this.level != null
+            && this.level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4);
+    }
+
     @Inject(method = "extractPlayerState", at = @At("HEAD"), cancellable = true)
     public void extractPlayerState(Camera camera, DeltaTracker deltaTracker, float worldPartialTicks, PlayerRenderState state, CallbackInfo ci) {
         AbstractClientPlayer player = Flashback.getSpectatingPlayer();
-        if (player == null || this.level == null) {
+        if (!(player instanceof RemotePlayerExt hands) || this.level == null || camera.isDetached()) {
             return;
         }
 
@@ -88,7 +97,7 @@ public abstract class MixinLevelExtractor {
         if (entityRenderState instanceof AvatarRenderState) {
             AvatarRenderState avatarRenderState = (AvatarRenderState)entityRenderState;
             state.avatarRenderState = avatarRenderState;
-            ((RemotePlayerExt)player).flashback$extractFirstPersonHandsAndItems(playerPartialTick, state.firstPersonHandsAndItems);
+            hands.flashback$extractFirstPersonHandsAndItems(playerPartialTick, state.firstPersonHandsAndItems);
             state.portalEffectIntensity = 0.0f; // Mth.lerp(worldPartialTicks, player.oPortalEffectIntensity, player.portalEffectIntensity);
             state.nauseaEffectIntensity = player.getEffectBlendFactor(MobEffects.NAUSEA, worldPartialTicks);
             state.spinningEffectAngle = 0.0f; //player.getSpinningEffectAngle(worldPartialTicks);

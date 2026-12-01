@@ -28,6 +28,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector2f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import org.spongepowered.asm.mixin.Unique;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -80,66 +81,59 @@ public abstract class MixinCamera {
     @Shadow
     private Vec3 position;
 
-    @Shadow
-    @Final
-    private Vector3f forwards;
+    @Shadow @Final private Vector3f forwards;
+    @Unique private FlashbackCameraState.@Nullable Sample flashback$appliedView;
+    @Unique private boolean flashback$fixedRotation;
 
     @Shadow
     private boolean isPanoramicMode;
 
-    @Inject(method = "update", at = @At(value = "HEAD"))
-    public void flashback$applyRecordedCameraOwnershipBeforeUpdate(DeltaTracker deltaTracker, CallbackInfo ci) {
-        if (!Flashback.isInReplay()) {
-            return;
-        }
-
-        float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
-        FlashbackCameraState.Sample cameraStateSample = RecordedCameraRenderState.applyForRenderFrame(partialTick, "Camera.update");
-        if (cameraStateSample != null) {
-            Entity sampleCameraEntity = CameraStateHandler.applyCameraEntity(cameraStateSample);
-            if (sampleCameraEntity != null) {
-                this.entity = sampleCameraEntity;
-            }
+    @Inject(method = "update", at = @At("HEAD"))
+    private void flashback$clearPreviousCameraRotation(DeltaTracker deltaTracker, CallbackInfo ci) {
+        this.flashback$appliedView = null;
+        this.flashback$fixedRotation = false;
+        if (flashback$isMainCamera() && RecordedCameraRenderState.getViewSample() != null) {
+            this.entity = RecordedCameraRenderState.getEffectiveCameraEntity();
         }
     }
 
-    @Inject(method = "update", at = @At(value = "RETURN"))
-    public void afterSetPosition(DeltaTracker deltaTracker, CallbackInfo ci)  {
-        if (this.entity == null) {
-            return;
-        }
+    @Inject(method = "update", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;getViewRotationMatrix(Lorg/joml/Matrix4f;)Lorg/joml/Matrix4f;", shift = At.Shift.BEFORE))
+    public void flashback$applyPoseBeforeFrustum(DeltaTracker deltaTracker, CallbackInfo ci)  {
+        if (this.entity == null || !flashback$isMainCamera()) return;
 
-        float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
-        if (IrisShaderCompatibility.shouldAllowCameraOverrides("post Camera.update pose replacement")) {
+        var sample = RecordedCameraRenderState.getViewSample();
+        if (sample != null) this.setPosition(sample.x(), sample.y(), sample.z());
+
+        ExportJob job = Flashback.EXPORT_JOB;
+        int face = job == null ? -1 : job.getPanoramaFace();
+        if (face >= 0) {
+            float yaw = face < 4 ? 90.0f * face - 90.0f : 0.0f;
+            float pitch = face == 4 ? -90.0f : face == 5 ? 90.0f : 0.0f;
+            this.setRotation(yaw, pitch);
+            this.flashback$fixedRotation = true;
+        } else if (sample != null) {
+            this.flashback$appliedView = sample;
+            this.matrixPropertiesDirty |= 3;
+        } else if (IrisShaderCompatibility.shouldAllowCameraOverrides("accurate replay camera pose")) {
+            float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
             Vector2f rotation = AccurateEntityPositionHandler.getAccurateRotation(this.entity, partialTick);
-            if (rotation != null) {
-                this.setRotation(rotation.y, rotation.x);
-            }
+            if (rotation != null) this.setRotation(rotation.y, rotation.x);
             Vector3d position = AccurateEntityPositionHandler.getAccuratePosition(this.entity, partialTick);
             if (position != null) {
                 this.setPosition(position.x, position.y + Mth.lerp(partialTick, this.eyeHeightOld, this.eyeHeight), position.z);
             }
-
-            FlashbackCameraState.Sample cameraStateSample = CameraStateHandler.getPoseSample(partialTick);
-            if (cameraStateSample != null) {
-                Entity sampleCameraEntity = CameraStateHandler.applyCameraEntity(cameraStateSample);
-                if (sampleCameraEntity != null) {
-                    this.entity = sampleCameraEntity;
-                }
-                CameraStateHandler.applyCameraType(cameraStateSample);
-                this.setPosition(cameraStateSample.x(), cameraStateSample.y(), cameraStateSample.z());
-                CameraStateHandler.setActiveSample(cameraStateSample);
-                this.matrixPropertiesDirty |= 3;
-            } else {
-                CameraStateHandler.setActiveSample(null);
-            }
-            this.matrixPropertiesDirty |= 3;
-        } else {
-            CameraStateHandler.setActiveSample(null);
         }
+    }
 
-        if (Flashback.RECORDER != null) {
-            Flashback.RECORDER.trackCameraState((Camera)(Object)this, partialTick);
+    @Unique
+    private boolean flashback$isMainCamera() {
+        return this.minecraft.gameRenderer.mainCamera() == (Object) this;
+    }
+
+    @Inject(method = "update", at = @At("RETURN"))
+    public void flashback$recordFinalCamera(DeltaTracker deltaTracker, CallbackInfo ci) {
+        if (Flashback.RECORDER != null && this.entity != null && flashback$isMainCamera()) {
+            Flashback.RECORDER.trackCameraState((Camera)(Object)this, deltaTracker.getGameTimeDeltaPartialTick(false));
         }
     }
 
@@ -154,13 +148,11 @@ public abstract class MixinCamera {
 
     @WrapMethod(method = "rotation")
     public Quaternionf rotation(Operation<Quaternionf> original) {
-        FlashbackCameraState.Sample cameraStateSample = CameraStateHandler.getActiveSample();
-        if (cameraStateSample != null) {
-            this.matrixPropertiesDirty |= 3;
-            return CameraStateHandler.rotationFromSample(cameraStateSample);
-        }
-
         Quaternionf originalQuaternion = original.call();
+        if (this.flashback$fixedRotation) return originalQuaternion;
+        if (this.flashback$appliedView != null) {
+            return CameraStateHandler.rotationFromSample(this.flashback$appliedView);
+        }
         if (!IrisShaderCompatibility.shouldAllowCameraOverrides("camera roll/shake quaternion override")) {
             return originalQuaternion;
         }
@@ -173,20 +165,15 @@ public abstract class MixinCamera {
 
     @WrapMethod(method = "calculateFov")
     public float calculateFov(float partialTicks, Operation<Float> original) {
+        if (!flashback$isMainCamera()) return original.call(partialTicks);
+        if (this.isPanoramicMode) return 90.0f;
+        var sample = RecordedCameraRenderState.getViewSample();
+        if (sample != null) return sample.fov();
         if (!IrisShaderCompatibility.shouldAllowCameraOverrides("camera FOV override")) {
             return original.call(partialTicks);
         }
 
-        FlashbackCameraState.Sample cameraStateSample = CameraStateHandler.getPoseSample(partialTicks);
-        if (cameraStateSample != null) {
-            return cameraStateSample.fov();
-        }
-
         if (Flashback.isInReplay()) {
-            if (this.isPanoramicMode) {
-                return 90.0f;
-            }
-
             EditorState editorState = EditorStateManager.getCurrent();
             if (editorState != null && editorState.replayVisuals.overrideFov) {
                 return editorState.replayVisuals.overrideFovAmount;

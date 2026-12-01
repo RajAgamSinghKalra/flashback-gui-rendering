@@ -3,6 +3,7 @@ package com.moulberry.flashback.keyframe.handler;
 import com.moulberry.flashback.keyframe.change.*;
 import com.moulberry.flashback.state.EditorState;
 import com.moulberry.flashback.state.EditorStateManager;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec3;
@@ -45,8 +46,10 @@ public class MinecraftKeyframeHandler implements KeyframeHandler {
         LocalPlayer player = this.minecraft.player;
         if (player != null) {
             if (this.minecraft.getCameraEntity() != this.minecraft.player) {
+                this.minecraft.setCameraEntity(player);
                 Minecraft.getInstance().getConnection().sendCommand("spectate");
             }
+            this.minecraft.options.setCameraType(CameraType.FIRST_PERSON);
 
             player.snapTo(position.x, position.y, position.z, (float) yaw, (float) pitch);
             player.getInterpolation().cancel();

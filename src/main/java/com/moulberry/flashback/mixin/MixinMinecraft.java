@@ -234,7 +234,7 @@ public abstract class MixinMinecraft extends ReentrantBlockableEventLoop<Runnabl
 
         FlashbackConfigV1 config = Flashback.getConfig();
         if (inReplay && !config.advanced.disableThirdPersonCancel &&
-            !CameraStateHandler.hasReceivedCameraState() &&
+            !CameraStateHandler.hasRecordedCameraTrack() &&
             !CameraModCompatibility.hasKnownCameraModLoaded()) {
             // Force camera type to first person
             if (ReplayUI.isActive() && this.player != null && this.getCameraEntity() == this.player && this.options.getCameraType() != CameraType.FIRST_PERSON) {

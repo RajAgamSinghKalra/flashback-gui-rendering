@@ -58,7 +58,7 @@ public abstract class MixinAbstractClientPlayer extends Player {
     @Unique
     private PlayerInfo skinOverridePlayerInfo = null;
 
-    @Inject(method = "getSkin", at = @At("HEAD"), cancellable = true, require = 0)
+    @Inject(method = "getSkin", at = @At("RETURN"), cancellable = true, require = 0)
     public void getSkin(CallbackInfoReturnable<PlayerSkin> cir) {
         if (!IrisShaderCompatibility.shouldAllowVisualOverrides("player skin override")) {
             return;
@@ -67,7 +67,12 @@ public abstract class MixinAbstractClientPlayer extends Player {
         if (editorState != null) {
             FilePlayerSkin filePlayerSkin = editorState.skinOverrideFromFile.get(this.getUUID());
             if (filePlayerSkin != null) {
-                cir.setReturnValue(filePlayerSkin.getSkin());
+                PlayerSkin original = cir.getReturnValue();
+                PlayerSkin replacement = filePlayerSkin.getSkin();
+                // A local skin file only supplies a body texture. Keep the cape
+                // and wing textures resolved for this player, including Capes.
+                cir.setReturnValue(original == null ? replacement : new PlayerSkin(
+                    replacement.body(), original.cape(), original.elytra(), replacement.model(), replacement.secure()));
                 return;
             }
 

@@ -16,8 +16,6 @@ import com.moulberry.flashback.keyframe.handler.ReplayServerKeyframeHandler;
 import com.moulberry.flashback.keyframe.impl.BlockOverrideKeyframe;
 import com.moulberry.flashback.keyframe.types.BlockOverrideKeyframeType;
 import com.moulberry.flashback.packet.FlashbackAccurateEntityPosition;
-import com.moulberry.flashback.packet.FlashbackCameraModState;
-import com.moulberry.flashback.packet.FlashbackCameraState;
 import com.moulberry.flashback.packet.FlashbackClearEntities;
 import com.moulberry.flashback.packet.FlashbackClearParticles;
 import com.moulberry.flashback.packet.FlashbackForceClientTick;
@@ -34,6 +32,7 @@ import com.moulberry.flashback.state.EditorStateManager;
 import com.moulberry.flashback.ext.MinecraftExt;
 import com.moulberry.flashback.ext.ServerGamePacketListenerImplExt;
 import com.moulberry.flashback.io.ReplayReader;
+import com.moulberry.flashback.io.ReplayCameraTracks;
 import com.moulberry.flashback.packet.FinishedServerTick;
 import com.moulberry.flashback.record.FlashbackChunkMeta;
 import com.moulberry.flashback.record.FlashbackMeta;
@@ -132,6 +131,7 @@ public class ReplayServer extends IntegratedServer {
     public static String REPLAY_VIEWER_NAME = "Replay Viewer";
 
     public volatile int jumpToTick = -1;
+    private volatile int seekGeneration;
     public volatile boolean replayPaused = true;
     public AtomicBoolean forceApplyKeyframes = new AtomicBoolean(false);
     public AtomicBoolean sendFinishedServerTick = new AtomicBoolean(false);
@@ -175,6 +175,7 @@ public class ReplayServer extends IntegratedServer {
     private final UUID playbackUUID;
     private final FlashbackMeta metadata;
     private final TreeMap<Integer, PlayableChunk> playableChunksByStart = new TreeMap<>();
+    private final ReplayCameraTracks cameraTracks;
     private ReplayChunkCache replayChunkCache = null;
     private final IntSet loadedChunkCacheFiles = new IntOpenHashSet();
     private ReplayReader currentReplayReader = null;
@@ -216,12 +217,17 @@ public class ReplayServer extends IntegratedServer {
         }
 
         this.totalTicks = ticks;
+        this.cameraTracks = new ReplayCameraTracks(this.playableChunksByStart);
 
         this.replayChunkCache = new ReplayChunkCache(this.playbackFileSystem);
     }
 
     public FlashbackMeta getMetadata() {
         return this.metadata;
+    }
+
+    public ReplayCameraTracks.Window getCameraTracks(double time) {
+        return this.cameraTracks.at(time);
     }
 
     public void updateRegistry(FeatureFlagSet featureFlagSet,
@@ -451,6 +457,10 @@ public class ReplayServer extends IntegratedServer {
 
     public void goToReplayTick(int tick) {
         this.jumpToTick = tick;
+    }
+
+    public int getSeekGeneration() {
+        return this.seekGeneration;
     }
 
     public float getDesiredTickRate(boolean manual) {
@@ -728,20 +738,12 @@ public class ReplayServer extends IntegratedServer {
         }
     }
 
-    public void handleCameraState(RegistryFriendlyByteBuf friendlyByteBuf) {
-        var packet = FlashbackCameraState.STREAM_CODEC.decode(friendlyByteBuf);
-
-        for (ReplayPlayer replayViewer : this.replayViewers) {
-            ServerPlayNetworking.send(replayViewer, packet);
-        }
+    public void handleCameraState(RegistryFriendlyByteBuf buf) {
+        buf.skipBytes(buf.readableBytes());
     }
 
-    public void handleCameraModState(RegistryFriendlyByteBuf friendlyByteBuf) {
-        var packet = FlashbackCameraModState.STREAM_CODEC.decode(friendlyByteBuf);
-
-        for (ReplayPlayer replayViewer : this.replayViewers) {
-            ServerPlayNetworking.send(replayViewer, packet);
-        }
+    public void handleCameraModState(RegistryFriendlyByteBuf buf) {
+        buf.skipBytes(buf.readableBytes());
     }
 
     public void handleMoveEntities(RegistryFriendlyByteBuf friendlyByteBuf) {
@@ -964,6 +966,9 @@ public class ReplayServer extends IntegratedServer {
         if (this.jumpToTick >= 0) {
             this.targetTick = this.jumpToTick;
             this.jumpToTick = -1;
+            if (this.targetTick < this.currentTick || this.targetTick > this.currentTick + 2) {
+                this.seekGeneration++;
+            }
         } else if (!this.replayPaused && this.targetTick < this.totalTicks) {
             // Normal playback
             this.targetTick += 1;
@@ -1249,26 +1254,28 @@ public class ReplayServer extends IntegratedServer {
             this.needsPositionUpdate.clear();
         }
 
-        if (Flashback.EXPORT_JOB == null) {
-            if (this.processedSnapshot) {
-                this.processedSnapshot = false;
+        // A snapshot replaces the tracked entities. Re-pair the viewer before export
+        // acknowledges the requested tick, too, so it receives the new avatar.
+        if (this.processedSnapshot) {
+            this.processedSnapshot = false;
 
-                for (ReplayPlayer replayViewer : this.replayViewers) {
-                    replayViewer.connection.chunkSender.sendNextChunks(replayViewer);
-                    ServerPlayNetworking.send(replayViewer, FlashbackInstantlyLerp.INSTANCE);
-                    ServerPlayNetworking.send(replayViewer, FlashbackClearParticles.INSTANCE);
-                }
-                for (ServerLevel level : this.getAllLevels()) {
-                    for (ServerPlayer player : level.players()) {
-                        if (player instanceof ReplayPlayer) {
-                            // Called twice, first one will update the chunk tracking & second one will update the entity tracking
-                            level.getChunkSource().move(player);
-                            level.getChunkSource().move(player);
-                        }
+            for (ReplayPlayer replayViewer : this.replayViewers) {
+                replayViewer.connection.chunkSender.sendNextChunks(replayViewer);
+                ServerPlayNetworking.send(replayViewer, FlashbackInstantlyLerp.INSTANCE);
+                ServerPlayNetworking.send(replayViewer, FlashbackClearParticles.INSTANCE);
+            }
+            for (ServerLevel level : this.getAllLevels()) {
+                for (ServerPlayer player : level.players()) {
+                    if (player instanceof ReplayPlayer) {
+                        // Called twice, first one will update the chunk tracking & second one will update the entity tracking
+                        level.getChunkSource().move(player);
+                        level.getChunkSource().move(player);
                     }
                 }
             }
+        }
 
+        if (Flashback.EXPORT_JOB == null) {
             if (this.replayPaused) {
                 if (tickChanged) {
                     if (tickRateManager.isFrozen()) {

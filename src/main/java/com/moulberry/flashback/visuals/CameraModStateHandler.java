@@ -11,67 +11,18 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import com.moulberry.flashback.io.ReplayCameraTracks;
 import java.util.UUID;
 
 public class CameraModStateHandler {
 
-    private static final int MAX_RETAINED_SAMPLES = 720;
-    private static final double SAMPLE_RETAIN_TICKS = 10.0;
-
-    private static final List<FlashbackCameraModState.Sample> samples = new ArrayList<>();
-    private static boolean hasReceivedCameraModState = false;
     private static boolean loggedDirectDoABarrelRollState = false;
     private static boolean loggedQuaternionDoABarrelRollFallback = false;
     private static boolean loggedMissingDoABarrelRollState = false;
-    private static double lastReplaySampleTime = Double.NaN;
     private static double lastTimingWarningTime = Double.NEGATIVE_INFINITY;
 
     public static void tick() {
-        if (!Flashback.isInReplay()) {
-            reset();
-            return;
-        }
-
-        double replayTime = CameraStateHandler.currentReplaySampleTime(0.0f);
-        if (Double.isFinite(lastReplaySampleTime) && replayTime + 2.0 < lastReplaySampleTime) {
-            samples.clear();
-        }
-        lastReplaySampleTime = replayTime;
-        pruneSamples(replayTime);
-    }
-
-    public static void update(FlashbackCameraModState data) {
-        if (data.samples().isEmpty()) {
-            return;
-        }
-
-        double timingOffset = data.version() < 2 ? 1.0 : 0.0;
-        if (timingOffset == 0.0) {
-            samples.addAll(data.samples());
-        } else {
-            for (FlashbackCameraModState.Sample sample : data.samples()) {
-                samples.add(new FlashbackCameraModState.Sample(
-                    sample.sampleTime() + timingOffset,
-                    sample.entityUuid(),
-                    sample.compatibilityFlags(),
-                    sample.doABarrelRollRolling(),
-                    sample.doABarrelRollRoll(),
-                    sample.doABarrelRollPrevRoll()
-                ));
-            }
-        }
-        samples.sort(Comparator.comparingDouble(FlashbackCameraModState.Sample::sampleTime));
-        hasReceivedCameraModState = true;
-        CameraModCompatibility.logLoadedModsOnce("recorded camera-mod-state stream");
-        logIncomingSampleGapWarnings(data.samples());
-        pruneSamples(CameraStateHandler.currentReplaySampleTime(0.0f));
-    }
-
-    public static boolean hasReceivedCameraModState() {
-        return hasReceivedCameraModState;
+        if (!Flashback.isInReplay()) reset();
     }
 
     public static void applyForCameraEntity(float partialTick, @Nullable FlashbackCameraState.Sample cameraSample) {
@@ -94,9 +45,9 @@ public class CameraModStateHandler {
 
         CameraModCompatibility.DoABarrelRollState fallbackState = deriveDoABarrelRollStateFromCameraSample(cameraSample);
         if (fallbackState != null) {
-            if (!hasReceivedCameraModState && !loggedMissingDoABarrelRollState) {
+            if (!loggedMissingDoABarrelRollState) {
                 loggedMissingDoABarrelRollState = true;
-                Flashback.LOGGER.warn("Flashback replay has camera-state samples from Do a Barrel Roll but no camera-mod-state samples. Using quaternion-derived DABR roll fallback; old recordings may not reproduce third-person player roll exactly.");
+                Flashback.LOGGER.warn("Flashback replay has camera-state samples from Do a Barrel Roll but no nearby camera-mod-state sample. Using quaternion-derived DABR roll fallback; old recordings may not reproduce third-person player roll exactly.");
             }
             if (CameraModCompatibility.applyDoABarrelRollState(entity, fallbackState.rolling(), fallbackState.roll(), partialTick)) {
                 logQuaternionDoABarrelRollFallbackOnce(fallbackState);
@@ -105,39 +56,29 @@ public class CameraModStateHandler {
     }
 
     private static @Nullable SelectedDoABarrelRollState selectDoABarrelRollState(UUID entityUuid, float partialTick) {
-        if (samples.isEmpty()) {
-            return null;
-        }
-
+        var server = Flashback.getReplayServer();
+        if (server == null) return null;
         double sampleTime = CameraStateHandler.currentReplaySampleTime(partialTick);
+        var samples = server.getCameraTracks(sampleTime).mods();
+        int next = ReplayCameraTracks.upperBound(samples, sampleTime, FlashbackCameraModState.Sample::sampleTime);
         FlashbackCameraModState.Sample floor = null;
         FlashbackCameraModState.Sample ceil = null;
-
-        for (FlashbackCameraModState.Sample sample : samples) {
-            if (!entityUuid.equals(sample.entityUuid())) {
-                continue;
-            }
-            if ((sample.compatibilityFlags() & CameraModCompatibility.FLAG_DO_A_BARREL_ROLL) == 0) {
-                continue;
-            }
-            if (sample.sampleTime() <= sampleTime) {
+        for (int i = next - 1; i >= 0 && sampleTime - samples.get(i).sampleTime() <= 1.0; i--) {
+            var sample = samples.get(i);
+            if (matches(sample, entityUuid)) {
                 floor = sample;
+                break;
             }
-            if (sample.sampleTime() >= sampleTime) {
+        }
+        if (floor == null) return null;
+        for (int i = next; i < samples.size() && samples.get(i).sampleTime() - sampleTime <= 1.0; i++) {
+            var sample = samples.get(i);
+            if (matches(sample, entityUuid)) {
                 ceil = sample;
                 break;
             }
         }
-
-        if (floor == null) {
-            floor = ceil;
-        }
-        if (ceil == null) {
-            ceil = floor;
-        }
-        if (floor == null) {
-            return null;
-        }
+        if (ceil == null || floor.doABarrelRollRolling() != ceil.doABarrelRollRolling()) ceil = floor;
 
         double age = Math.min(Math.abs(sampleTime - floor.sampleTime()), Math.abs(ceil.sampleTime() - sampleTime));
         double gap = Math.abs(ceil.sampleTime() - floor.sampleTime());
@@ -169,36 +110,16 @@ public class CameraModStateHandler {
         return new CameraModCompatibility.DoABarrelRollState(Math.abs(roll) > 0.1f, roll, roll);
     }
 
-    private static void pruneSamples(double sampleTime) {
-        samples.removeIf(sample -> sample.sampleTime() < sampleTime - SAMPLE_RETAIN_TICKS);
-        while (samples.size() > MAX_RETAINED_SAMPLES) {
-            samples.removeFirst();
-        }
+    private static boolean matches(FlashbackCameraModState.Sample sample, UUID entityUuid) {
+        return entityUuid.equals(sample.entityUuid())
+            && (sample.compatibilityFlags() & CameraModCompatibility.FLAG_DO_A_BARREL_ROLL) != 0;
     }
 
     private static void reset() {
-        samples.clear();
-        hasReceivedCameraModState = false;
         loggedDirectDoABarrelRollState = false;
         loggedQuaternionDoABarrelRollFallback = false;
         loggedMissingDoABarrelRollState = false;
-        lastReplaySampleTime = Double.NaN;
         lastTimingWarningTime = Double.NEGATIVE_INFINITY;
-    }
-
-    private static void logIncomingSampleGapWarnings(List<FlashbackCameraModState.Sample> incomingSamples) {
-        double maxGap = 0.0;
-        FlashbackCameraModState.Sample previous = null;
-        for (FlashbackCameraModState.Sample sample : incomingSamples) {
-            if (previous != null && sample.entityUuid().equals(previous.entityUuid())) {
-                maxGap = Math.max(maxGap, sample.sampleTime() - previous.sampleTime());
-            }
-            previous = sample;
-        }
-
-        if (maxGap > 0.75) {
-            Flashback.LOGGER.warn("Flashback camera-mod-state stream has a large recorded sample gap: {} ticks", String.format("%.3f", maxGap));
-        }
     }
 
     private static void logSelectedSampleTiming(double sampleTime, double age, double gap) {
@@ -236,15 +157,6 @@ public class CameraModStateHandler {
             fallbackState.rolling(),
             String.format("%.3f", fallbackState.roll())
         );
-    }
-
-    public static boolean hasSampleForTime(double sampleTime, double maxDistanceTicks) {
-        for (FlashbackCameraModState.Sample sample : samples) {
-            if (Math.abs(sample.sampleTime() - sampleTime) <= maxDistanceTicks) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private record SelectedDoABarrelRollState(boolean rolling, float roll, float prevRoll, double age, double gap) {

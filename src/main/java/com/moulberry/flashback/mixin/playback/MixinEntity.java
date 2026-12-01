@@ -53,6 +53,7 @@ public abstract class MixinEntity {
             EditorState editorState = EditorStateManager.getCurrent();
             if (editorState != null && editorState.isEntityHidden((Entity) (Object) this)) {
                 cir.setReturnValue(true);
+                return;
             }
 
             int localId = replayServer.getLocalPlayerId();

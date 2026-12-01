@@ -5,6 +5,7 @@ import com.moulberry.flashback.visuals.RecordedCameraRenderState;
 import com.moulberry.flashback.compat.CameraModCompatibility;
 import com.moulberry.flashback.IrisShaderCompatibility;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.state.EditorState;
@@ -71,9 +72,13 @@ public abstract class MixinGameRenderer {
         UiOverlayCapture.endFrame();
     }
 
-    @Inject(method = "render", at = @At("RETURN"))
-    public void flashback$restoreRecordedCameraRenderState(CallbackInfo ci) {
-        RecordedCameraRenderState.endRenderFrame();
+    @WrapMethod(method = "render")
+    private void flashback$restoreRecordedCameraRenderState(Operation<Void> original) {
+        try {
+            original.call();
+        } finally {
+            RecordedCameraRenderState.endRenderFrame();
+        }
     }
 
     @Inject(method = "update", at = @At("HEAD"))
@@ -83,7 +88,7 @@ public abstract class MixinGameRenderer {
         }
 
         float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
-        RecordedCameraRenderState.applyForRenderFrame(partialTick, "GameRenderer.update");
+        RecordedCameraRenderState.beginRenderFrame(partialTick);
     }
 
     @WrapOperation(method = "renderItemInHand", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;getPlayerMode()Lnet/minecraft/world/level/GameType;"))

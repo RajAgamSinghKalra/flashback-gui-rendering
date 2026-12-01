@@ -79,11 +79,12 @@ public class ExportJob {
 
     // Extra warm-up renders reuse the same replay timestamp; they must not advance
     // stateful resource-pack animations once per synthetic frame.
-    private boolean entityAnimationWarmupFrame;
+    private int entityAnimationFrame = -1;
 
-    public boolean isEntityAnimationWarmupFrame() {
-        return this.entityAnimationWarmupFrame;
+    public int getEntityAnimationFrame() {
+        return this.entityAnimationFrame;
     }
+
 
     private static final Vector4f EMPTY_CLEAR_COLOUR = new Vector4f(0);
 
@@ -109,12 +110,6 @@ public class ExportJob {
 
     private int extraDummyFrames = 0;
     private boolean conservativeShaderExport = false;
-    private long cameraPrimeChecks;
-    private long cameraPrimeMissing;
-    private long cameraPrimeNoStream;
-    private long cameraPrimeRecovered;
-    private long lastCameraPrimeWarningNanos;
-    private int lastWaitedCameraTick = Integer.MIN_VALUE;
 
     public int progressCount = 0;
     public int progressOutOf = 0;
@@ -126,6 +121,11 @@ public class ExportJob {
     private String progressPhase = "Preparing";
 
     private double currentTickDouble = 0.0;
+    private int panoramaFace = -1;
+
+    public int getPanoramaFace() {
+        return this.panoramaFace;
+    }
 
     private double audioSamples = 0.0;
 
@@ -303,7 +303,7 @@ public class ExportJob {
             throw new RuntimeException(e);
         } finally {
             this.running = false;
-            Flashback.LOGGER.info("Flashback export camera diagnostics: checks={}, missing={}, recoveredAfterWait={}, noStream={}; missing samples cannot be reconstructed", this.cameraPrimeChecks, this.cameraPrimeMissing, this.cameraPrimeRecovered, this.cameraPrimeNoStream);
+            this.panoramaFace = -1;
             CameraStateHandler.setExportCameraKeyframed(false);
             this.shouldChangeFramebufferSize = false;
 
@@ -413,6 +413,7 @@ public class ExportJob {
         double lastClientTickDouble = 0;
 
         for (int tickIndex = 0; tickIndex < ticks.size(); tickIndex++) {
+            this.entityAnimationFrame = tickIndex;
             TickInfo tickInfo = ticks.get(tickIndex);
             boolean frozen = tickInfo.frozen;
             this.currentTickDouble = tickInfo.serverTick;
@@ -425,9 +426,8 @@ public class ExportJob {
             // Wait until server is on correct replay tick
             long start = System.nanoTime();
             this.setServerTickAndWait(replayServer, targetServerTick, false);
-            // CameraStateHandler selects poses using the replay timeline, which can
-            // diverge from client time when a replay is slowed, sped up or frozen.
-            this.primeClientCameraPackets(this.settings.startTick() + currentTickDouble);
+            mc.packetProcessor().processQueuedPackets();
+            mc.runAllTasks();
             serverTickTimeNanos += System.nanoTime() - start;
 
             // Tick client
@@ -483,12 +483,7 @@ public class ExportJob {
                 }
 
                 RenderTarget renderTarget = mc.gameRenderer.mainRenderTarget();
-                this.entityAnimationWarmupFrame = true;
-                try {
-                    render(renderTarget, mc.deltaTracker);
-                } finally {
-                    this.entityAnimationWarmupFrame = false;
-                }
+                render(renderTarget, mc.deltaTracker);
 
                 if (overlayOrScreen) {
                     finishFrame(renderTarget, new ArrayList<>(List.of("Waiting for overlay to disappear")), true, false);
@@ -529,20 +524,8 @@ public class ExportJob {
             ExportProjection projection = this.getEffectiveProjection();
 
             if (projection == ExportProjection.CUBE_MAP || projection == ExportProjection.EQUIRECTANGULAR) {
-                var player = mc.player;
-
                 for (int i = 0; i < 6; i++) {
-                    if (i < 4) {
-                        player.setYRot(90.0f * i - 90.0f);
-                        player.setXRot(0.0f);
-                    } else if (i == 4) {
-                        player.setYRot(0.0f);
-                        player.setXRot(-90.0f);
-                    } else if (i == 5) {
-                        player.setYRot(0.0f);
-                        player.setXRot(90.0f);
-                    }
-                    player.setOldRot();
+                    this.panoramaFace = i;
 
                     SaveableFramebuffer saveable = downloader.take();
                     if (this.settings.depthMap()) {
@@ -581,6 +564,7 @@ public class ExportJob {
                         downloader.startDownload(renderTarget, saveable, this.settings.ssaa());
                     }
                 }
+                this.panoramaFace = -1;
             } else {
                 SaveableFramebuffer saveable = downloader.take();
                 if (this.settings.depthMap()) {
@@ -768,7 +752,6 @@ public class ExportJob {
 
             // Ensured replay server is paused at startTick
             this.setServerTickAndWait(replayServer, this.settings.startTick(), true);
-            this.primeClientCameraPackets(this.settings.startTick());
             this.runClientTick(false);
         }
 
@@ -787,40 +770,6 @@ public class ExportJob {
             while (!this.finishedServerTick.compareAndExchange(true, false)) {
                 LockSupport.parkNanos("waiting for server thread", 100000L);
             }
-        }
-    }
-
-    private void primeClientCameraPackets(double absoluteReplayTick) {
-        Minecraft minecraft = Minecraft.getInstance();
-        this.cameraPrimeChecks++;
-        int targetTick = (int) Math.floor(absoluteReplayTick);
-        boolean canWait = targetTick != this.lastWaitedCameraTick;
-        long deadline = System.nanoTime() + (canWait ? 5_000_000L : 0L);
-        if (canWait) this.lastWaitedCameraTick = targetTick;
-        int attempts = 0;
-        do {
-            minecraft.packetProcessor().processQueuedPackets();
-            minecraft.runAllTasks();
-            if (RecordedCameraRenderState.hasRecordedCameraSampleNear(absoluteReplayTick, 1.0)) {
-                if (attempts > 0) this.cameraPrimeRecovered++;
-                return;
-            }
-            if (!CameraStateHandler.hasReceivedCameraState()) {
-                break;
-            }
-            attempts++;
-            if (System.nanoTime() < deadline) LockSupport.parkNanos("waiting for replay camera packets", 500_000L);
-        } while (System.nanoTime() < deadline);
-
-        this.cameraPrimeMissing++;
-        if (CameraStateHandler.hasReceivedCameraState()) {
-            long now = System.nanoTime();
-            if (this.lastCameraPrimeWarningNanos == 0 || now - this.lastCameraPrimeWarningNanos >= 5_000_000_000L) {
-                this.lastCameraPrimeWarningNanos = now;
-                Flashback.LOGGER.warn("Flashback export camera-state unavailable near tick {}; using nearest recorded sample ({} misses so far)", String.format("%.3f", absoluteReplayTick), this.cameraPrimeMissing);
-            }
-        } else {
-            this.cameraPrimeNoStream++;
         }
     }
 

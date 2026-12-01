@@ -197,6 +197,9 @@ public class Recorder {
         this.metadata.namespacesForRegistries = RegistryMetaHelper.calculateNamespacesForRegistries();
         this.metadata.modVersions = ModListHelper.calculateModList();
         this.metadata.resourcePacks = new java.util.ArrayList<>(Minecraft.getInstance().getResourcePackRepository().getSelectedIds());
+        if (FabricLoader.getInstance().isModLoaded("waveycapes")) {
+            this.metadata.waveyCapeWindPhase = (int) Math.floorMod(System.currentTimeMillis(), 3240L);
+        }
 
         String worldName = null;
         ServerData serverData = Minecraft.getInstance().getCurrentServer();

@@ -529,18 +529,6 @@ public class Flashback implements ModInitializer, ClientModInitializer {
             }
         });
 
-        ClientPlayNetworking.registerGlobalReceiver(FlashbackCameraState.TYPE, (payload, context) -> {
-            if (Flashback.isInReplay()) {
-                CameraStateHandler.update(payload);
-            }
-        });
-
-        ClientPlayNetworking.registerGlobalReceiver(FlashbackCameraModState.TYPE, (payload, context) -> {
-            if (Flashback.isInReplay()) {
-                CameraModStateHandler.update(payload);
-            }
-        });
-
         ClientPlayNetworking.registerGlobalReceiver(FlashbackSetBorderLerpStartTime.TYPE, (payload, context) -> {
             if (Flashback.isInReplay()) {
                 worldBorderLerpStartTime = payload.time();

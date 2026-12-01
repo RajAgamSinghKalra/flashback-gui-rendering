@@ -37,6 +37,9 @@ public class FlashbackMeta {
     // Ordered client resource packs; absent in recordings made before this field existed.
     public List<String> resourcePacks = null;
 
+    // WaveyCapes wind repeats every 3240 ms. Store only its phase, not a timestamp.
+    public @Nullable Integer waveyCapeWindPhase = null;
+
     public Map<String, File> distantHorizonPaths = new HashMap<>();
 
     public UiOverlayManifest.Metadata uiOverlay = null;
@@ -70,6 +73,10 @@ public class FlashbackMeta {
             JsonArray packs = new JsonArray();
             for (String pack : this.resourcePacks) packs.add(pack);
             meta.add("resourcePacks", packs);
+        }
+
+        if (this.waveyCapeWindPhase != null) {
+            meta.addProperty("waveyCapeWindPhase", this.waveyCapeWindPhase);
         }
 
         if (this.totalTicks > 0) {
@@ -175,6 +182,13 @@ public class FlashbackMeta {
                 packs.add(element.getAsString());
             }
             flashbackMeta.resourcePacks = packs;
+        }
+
+        if (meta.has("waveyCapeWindPhase") && meta.get("waveyCapeWindPhase").isJsonPrimitive()) {
+            try {
+                int phase = meta.get("waveyCapeWindPhase").getAsInt();
+                if (phase >= 0 && phase < 3240) flashbackMeta.waveyCapeWindPhase = phase;
+            } catch (RuntimeException ignored) {}
         }
 
         // Total ticks

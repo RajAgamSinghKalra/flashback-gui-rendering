@@ -16,6 +16,6 @@ public class MixinRealCameraCore {
 
     @Inject(method = "computeCamera", at = @At("HEAD"), remap = false)
     private static void flashback$applyRecordedCameraBeforeRealCamera(Minecraft client, float partialTicks, CallbackInfo ci) {
-        RecordedCameraRenderState.applyForRenderFrame(partialTicks, "RealCameraCore.computeCamera");
+        RecordedCameraRenderState.ensureRenderFrame(partialTicks);
     }
 }

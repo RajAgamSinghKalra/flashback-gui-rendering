@@ -4,6 +4,11 @@ import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.playback.ReplayServer;
 import com.moulberry.flashback.action.Action;
 import com.moulberry.flashback.action.ActionRegistry;
+import com.moulberry.flashback.action.ActionCameraState;
+import com.moulberry.flashback.action.ActionCameraModState;
+import com.moulberry.flashback.action.ActionNextTick;
+import com.moulberry.flashback.packet.FlashbackCameraState;
+import com.moulberry.flashback.packet.FlashbackCameraModState;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -13,6 +18,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.Identifier;
+import java.util.List;
 
 public class ReplayReader {
 
@@ -64,6 +70,37 @@ public class ReplayReader {
 
     public boolean isAtStart() {
         return this.friendlyByteBuf.readerIndex() <= this.replayActionsOffset;
+    }
+
+    public void readCameraTracks(int chunkStart, List<FlashbackCameraState.Sample> camera,
+                                 List<FlashbackCameraModState.Sample> mods) {
+        FriendlyByteBuf cursor = new FriendlyByteBuf(this.friendlyByteBuf.duplicate());
+        cursor.readerIndex(this.replayActionsOffset);
+        int tick = chunkStart;
+        while (cursor.isReadable()) {
+            Action action = this.actions.get(cursor.readVarInt());
+            int size = cursor.readInt();
+            ByteBuf bytes = cursor.readSlice(size);
+            if (action == ActionNextTick.INSTANCE) {
+                tick++;
+            } else if (action == ActionCameraState.INSTANCE) {
+                var packet = FlashbackCameraState.STREAM_CODEC.decode(new FriendlyByteBuf(bytes));
+                for (var sample : packet.samples()) {
+                    double time = Double.isFinite(sample.sampleTime()) ? sample.sampleTime() : tick + sample.partialTick();
+                    if (packet.version() < 3) time += 1.0;
+                    if (Double.isFinite(time)) camera.add(sample.atTime(time, sample.partialTick()));
+                }
+            } else if (action == ActionCameraModState.INSTANCE) {
+                var packet = FlashbackCameraModState.STREAM_CODEC.decode(new FriendlyByteBuf(bytes));
+                for (var sample : packet.samples()) {
+                    double time = sample.sampleTime() + (packet.version() < 2 ? 1.0 : 0.0);
+                    if (Double.isFinite(time)) {
+                        mods.add(new FlashbackCameraModState.Sample(time, sample.entityUuid(), sample.compatibilityFlags(),
+                            sample.doABarrelRollRolling(), sample.doABarrelRollRoll(), sample.doABarrelRollPrevRoll()));
+                    }
+                }
+            }
+        }
     }
 
     public void resetToStart() {
