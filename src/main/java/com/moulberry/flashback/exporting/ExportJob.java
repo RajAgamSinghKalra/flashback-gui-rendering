@@ -16,6 +16,7 @@ import com.mojang.renderpearl.api.device.SurfaceException;
 import com.moulberry.flashback.*;
 import com.moulberry.flashback.combo_options.ExportProjection;
 import com.moulberry.flashback.combo_options.VideoContainer;
+import com.moulberry.flashback.compat.ReplayParticleTicks;
 import com.moulberry.flashback.editor.ui.ReplayUI;
 import com.moulberry.flashback.editor.ui.windows.ExportDoneWindow;
 import com.moulberry.flashback.exporting.taskbar.TaskbarManager;
@@ -25,6 +26,7 @@ import com.moulberry.flashback.keyframe.handler.KeyframeHandler;
 import com.moulberry.flashback.keyframe.handler.MinecraftKeyframeHandler;
 import com.moulberry.flashback.keyframe.handler.TickrateKeyframeCapture;
 import com.moulberry.flashback.sound.FlashbackAudioManager;
+import com.moulberry.flashback.sound.RecordedCinematicMusic;
 import com.moulberry.flashback.state.EditorState;
 import com.moulberry.flashback.playback.ReplayServer;
 import com.moulberry.flashback.utils.FramebufferUtils;
@@ -48,6 +50,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -246,12 +249,21 @@ public class ExportJob {
             tempFileInfo = new TempFileInfo(tempFileName, exportTempFile, exportTempFolder);
         }
         boolean keepTempFile = false;
+        boolean exportFinished = false;
 
         int oldGuiScale = Minecraft.getInstance().options.guiScale().get();
 
         this.extraDummyFrames = this.conservativeShaderExport ? 0 : Flashback.getConfig().exporting.exportRenderDummyFrames;
 
         try {
+            PixelFormatHelper.validateEncoder(this.settings.encoder());
+            Path output = this.settings.output().toAbsolutePath().normalize();
+            if (tempFileInfo != null && Files.isDirectory(output)) {
+                throw new IOException("Export destination is a directory: " + output);
+            }
+            if (!Files.isDirectory(output)) {
+                Files.createDirectories(output.getParent());
+            }
             if (tempFileInfo != null) {
                 Files.createDirectories(tempFileInfo.folder);
             }
@@ -275,11 +287,11 @@ public class ExportJob {
                 doExport(encoder, downloader);
             }
 
-            Path outputLocation = this.settings.output();
+            Path outputLocation = output;
             boolean errorMovingToOutput = false;
             if (tempFileInfo != null) {
                 try {
-                    Files.move(tempFileInfo.file, this.settings.output(), StandardCopyOption.REPLACE_EXISTING);
+                    Files.move(tempFileInfo.file, output, StandardCopyOption.REPLACE_EXISTING);
                 } catch (IOException e) {
                     Flashback.LOGGER.error("Error while moving temp file to export output", e);
                     outputLocation = tempFileInfo.file;
@@ -299,8 +311,12 @@ public class ExportJob {
                 ExportDoneWindow.addFinishedExportEntry(new ExportDoneWindow.FinishedExportEntry(this.settings, outputLocation, errorMovingToOutput, this.firstFrame, duration, size));
                 this.firstFrame = null;
             } catch (IOException ignored) {}
-        } catch (IOException e) {
-            throw new RuntimeException(e);
+            exportFinished = true;
+        } catch (IOException | RuntimeException e) {
+            Flashback.LOGGER.error("Flashback export failed (encoder: {}, output: {})", this.settings.encoder(), this.settings.output(), e);
+            String detail = e instanceof IllegalArgumentException ? e.getMessage() : "See latest.log for details.";
+            SystemToast.add(Minecraft.getInstance().gui.toastManager(), FlashbackSystemToasts.EXPORT_FAILED,
+                Component.literal("Flashback export failed"), Component.literal(detail));
         } finally {
             this.running = false;
             this.panoramaFace = -1;
@@ -323,9 +339,12 @@ public class ExportJob {
                 level.tickRateManager().setFrozen(true);
             }
 
+            FlashbackAudioManager.stopAll();
             Minecraft.getInstance().getSoundManager().stop();
-            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f));
-            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0f));
+            if (exportFinished) {
+                Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f));
+                Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0f));
+            }
 
             if (this.firstFrame != null) {
                 this.firstFrame.close();
@@ -363,7 +382,7 @@ public class ExportJob {
                 folder = settings.output();
             } else {
                 prefix = settings.output().getFileName().toString() + "-";
-                folder = settings.output().getParent();
+                folder = settings.output().toAbsolutePath().normalize().getParent();
             }
 
             String formatter = prefix + settings.pngSequenceFormat();
@@ -462,6 +481,7 @@ public class ExportJob {
                 MinecraftKeyframeHandler keyframeHandler = new MinecraftKeyframeHandler(mc);
                 this.settings.editorState().applyKeyframes(keyframeHandler, (float)(this.settings.startTick() + currentTickDouble));
                 CameraStateHandler.setExportCameraKeyframed(keyframeHandler.hasAppliedCameraPosition());
+                if (!frozen && this.settings.recordAudio()) RecordedCinematicMusic.apply(mc);
             } finally {
                 if (!frozen) {
                     FlashbackAudioManager.finishHandling();
@@ -718,7 +738,7 @@ public class ExportJob {
             this.runClientTick(false);
 
             // Clear particles
-            minecraft.particleEngine.clearParticles();
+            ReplayParticleTicks.clear(minecraft);
 
             // Reset all walk animations & tick counts
             if (minecraft.level != null) {
@@ -784,7 +804,7 @@ public class ExportJob {
         if (!frozen) {
             minecraft.getTextureManager().tick();
         }
-        minecraft.tick();
+        ReplayParticleTicks.tick(minecraft);
         this.updateSoundSource(minecraft);
 
         this.updateClientFreeze(frozen);
@@ -998,9 +1018,15 @@ public class ExportJob {
     }
 
     public boolean shouldSuppressLiveGuiForUiOverlay() {
+        double tick = this.settings.startTick() + this.currentTickDouble;
         return this.settings.noGui() || (this.uiOverlayPlayback != null &&
             IrisShaderCompatibility.shouldAllowRecordedUiLiveGuiSuppression("recorded UI export live GUI suppression") &&
-            this.uiOverlayPlayback.hasVisibleRecordedScreenOverlay(this.settings.startTick() + this.currentTickDouble));
+            (this.uiOverlayPlayback.includesRecordedHud(tick) || this.uiOverlayPlayback.hasVisibleRecordedScreenOverlay(tick)));
+    }
+
+    public boolean shouldRestoreCameraOverlay() {
+        return this.uiOverlayPlayback != null &&
+            this.uiOverlayPlayback.hasVisibleRecordedHud(this.settings.startTick() + this.currentTickDouble);
     }
 
     private boolean useSsaa() {

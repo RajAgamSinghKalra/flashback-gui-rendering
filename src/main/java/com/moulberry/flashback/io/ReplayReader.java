@@ -6,6 +6,8 @@ import com.moulberry.flashback.action.Action;
 import com.moulberry.flashback.action.ActionRegistry;
 import com.moulberry.flashback.action.ActionCameraState;
 import com.moulberry.flashback.action.ActionCameraModState;
+import com.moulberry.flashback.action.ActionPlayerAnimation;
+import com.moulberry.flashback.visuals.RecordedPlayerAnimation;
 import com.moulberry.flashback.action.ActionNextTick;
 import com.moulberry.flashback.packet.FlashbackCameraState;
 import com.moulberry.flashback.packet.FlashbackCameraModState;
@@ -73,7 +75,8 @@ public class ReplayReader {
     }
 
     public void readCameraTracks(int chunkStart, List<FlashbackCameraState.Sample> camera,
-                                 List<FlashbackCameraModState.Sample> mods) {
+                                 List<FlashbackCameraModState.Sample> mods,
+                                 List<List<RecordedPlayerAnimation.Sample>> animation) {
         FriendlyByteBuf cursor = new FriendlyByteBuf(this.friendlyByteBuf.duplicate());
         cursor.readerIndex(this.replayActionsOffset);
         int tick = chunkStart;
@@ -89,6 +92,14 @@ public class ReplayReader {
                     double time = Double.isFinite(sample.sampleTime()) ? sample.sampleTime() : tick + sample.partialTick();
                     if (packet.version() < 3) time += 1.0;
                     if (Double.isFinite(time)) camera.add(sample.atTime(time, sample.partialTick()));
+                }
+            } else if (action == ActionPlayerAnimation.INSTANCE) {
+                var animationBuffer = new FriendlyByteBuf(bytes);
+                while (animationBuffer.isReadable()) {
+                    var sample = RecordedPlayerAnimation.Sample.read(animationBuffer);
+                    boolean finite = Double.isFinite(sample.time());
+                    for (float value : sample.values()) finite &= Float.isFinite(value);
+                    if (finite) animation.get(sample.track().ordinal()).add(sample);
                 }
             } else if (action == ActionCameraModState.INSTANCE) {
                 var packet = FlashbackCameraModState.STREAM_CODEC.decode(new FriendlyByteBuf(bytes));

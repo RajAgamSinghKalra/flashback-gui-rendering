@@ -10,6 +10,7 @@ import com.moulberry.flashback.exporting.SaveableFramebuffer;
 import com.moulberry.flashback.record.Recorder;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.render.GuiRenderer;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
@@ -42,6 +43,10 @@ public class UiOverlayCapture {
     private static boolean activeInteractive;
     private static boolean activeBeforeBlurDrawn;
     private static boolean activeAfterBlurDrawn;
+    private static boolean activeBlur;
+    private static @Nullable GuiRenderer activeMainGui;
+    private static @Nullable RenderTarget cachedHud;
+    private static boolean mirroredCachedHud;
     private static @Nullable CaptureDecision activeCaptureDecision;
 
     private static @Nullable UiOverlayRecorder lastRecorder;
@@ -58,13 +63,8 @@ public class UiOverlayCapture {
     private static int abortedMirrorFrames = 0;
     private static int activeMirroredDrawRanges = 0;
 
-    public static void beginFrame(DeltaTracker deltaTracker) {
-        active = false;
-        activeRecorder = null;
-        activeBeforeBlurDrawn = false;
-        activeAfterBlurDrawn = false;
-        activeCaptureDecision = null;
-        activeMirroredDrawRanges = 0;
+    public static void beginFrame(DeltaTracker deltaTracker, GuiRenderer mainGui) {
+        resetActiveFrameState();
 
         if (Flashback.shouldBlockUiOverlayCaptureForIris()) {
             return;
@@ -101,7 +101,7 @@ public class UiOverlayCapture {
         int tick = recorder.getWrittenTicks();
         float partialTick = deltaTracker.getGameTimeDeltaPartialTick(true);
 
-        if (!screenVisible) {
+        if (!screenVisible && !overlayRecorder.capturesHud()) {
             overlayRecorder.recordHudCaptureSkipped();
             if (overlayRecorder == lastRecorder && !"<none>".equals(lastScreenKey)) {
                 double replayTime = tick + partialTick;
@@ -121,7 +121,7 @@ public class UiOverlayCapture {
             return;
         }
         overlayRecorder.recordCaptureDecision();
-        overlayRecorder.recordScreenCapture(captureWidth, captureHeight);
+        if (screenVisible) overlayRecorder.recordScreenCapture(captureWidth, captureHeight);
 
         if (PENDING_DOWNLOADS.size() >= MAX_PENDING_DOWNLOADS) {
             droppedDownloadFrames += 1;
@@ -136,6 +136,7 @@ public class UiOverlayCapture {
         FramebufferUtils.clear(afterBlurTarget, FramebufferUtils.TRANSPARENT_CLEAR_COLOUR);
 
         active = true;
+        activeMainGui = mainGui;
         activeRecorder = overlayRecorder;
         activeTick = toTick(captureDecision.sampleReplayTime());
         activePartialTick = toPartialTick(captureDecision.sampleReplayTime(), activeTick);
@@ -146,7 +147,7 @@ public class UiOverlayCapture {
         activeMouseX = minecraft.mouseHandler.xpos() * captureWidth / windowWidth;
         activeMouseY = minecraft.mouseHandler.ypos() * captureHeight / windowHeight;
         activeCursorType = cursorType;
-        activeInteractive = true;
+        activeInteractive = screenVisible;
         activeBeforeBlurDrawn = false;
         activeAfterBlurDrawn = false;
         activeCaptureDecision = captureDecision;
@@ -205,7 +206,40 @@ public class UiOverlayCapture {
         lastCursorType = decision.cursorType();
     }
 
-    public static @Nullable RenderTarget getCaptureTarget(boolean afterBlur) {
+    public static @Nullable RenderTarget captureGuiTarget(GuiRenderer renderer) {
+        if (activeMainGui != renderer) return null;
+        if (!mirroredCachedHud && cachedHud != null && cachedHud.getColorTextureView() != null) {
+            FramebufferUtils.blitTo(cachedHud.getColorTextureView(), getCaptureTarget(false), 0, 0, 1, 1);
+            mirroredCachedHud = true;
+        }
+        return getCaptureTarget(activeBlur);
+    }
+
+    public static void resetCachedHud() {
+        cachedHud = null;
+    }
+
+    public static void noteCachedHud(RenderTarget target) {
+        if (Flashback.RECORDER != null) cachedHud = target;
+    }
+
+    public static boolean hasMirroredCachedHud() {
+        return mirroredCachedHud;
+    }
+
+    public static void markGuiBlur(GuiRenderer renderer) {
+        if (active && activeMainGui == renderer) activeBlur = true;
+    }
+
+    public static @Nullable RenderTarget captureSpatialTarget() {
+        RenderTarget target = getCaptureTarget(activeBlur);
+        if (target != null && Minecraft.getInstance().mouseHandler.isMouseGrabbed()) {
+            activeCursorType = "none";
+        }
+        return target;
+    }
+
+    private static @Nullable RenderTarget getCaptureTarget(boolean afterBlur) {
         if (!active) {
             return null;
         }
@@ -223,10 +257,6 @@ public class UiOverlayCapture {
             recorder.recordLayerDraw(false);
         }
         return beforeBlurTarget;
-    }
-
-    public static void runWithCaptureWindowState(Runnable runnable) {
-        runnable.run();
     }
 
     public static void recordMirroredDraw(String name) {
@@ -263,7 +293,7 @@ public class UiOverlayCapture {
                 rememberCapture(activeCaptureDecision);
             }
             activeRecorder.recordFrame(activeTick, activePartialTick, activeSampleReplayTime, activeWidth, activeHeight,
-                activeGuiScale, null, null, activeMouseX, activeMouseY, activeCursorType, activeInteractive);
+                activeGuiScale, null, null, activeMouseX, activeMouseY, activeCursorType, activeInteractive, activeBlur);
             resetActiveFrameState();
             processPendingDownloads();
             return;
@@ -291,7 +321,7 @@ public class UiOverlayCapture {
         }
 
         PENDING_DOWNLOADS.add(new PendingDownload(activeRecorder, activeTick, activePartialTick, activeWidth, activeHeight,
-            activeGuiScale, activeSampleReplayTime, activeMouseX, activeMouseY, activeCursorType, activeInteractive, target));
+            activeGuiScale, activeSampleReplayTime, activeMouseX, activeMouseY, activeCursorType, activeInteractive, activeBlur, target));
 
         resetActiveFrameState();
         processPendingDownloads();
@@ -336,7 +366,7 @@ public class UiOverlayCapture {
             pending.recorder.recordReadbackCompleted();
 
             pending.recorder.recordFrame(pending.tick, pending.partialTick, pending.sampleReplayTime, pending.width, pending.height, pending.guiScale,
-                before, after, pending.mouseX, pending.mouseY, pending.cursorType, pending.interactive);
+                before, after, pending.mouseX, pending.mouseY, pending.cursorType, pending.interactive, pending.blur);
 
             iterator.remove();
             AVAILABLE_DOWNLOADS.addLast(pending.target);
@@ -383,6 +413,9 @@ public class UiOverlayCapture {
         activeRecorder = null;
         activeBeforeBlurDrawn = false;
         activeAfterBlurDrawn = false;
+        activeBlur = false;
+        activeMainGui = null;
+        mirroredCachedHud = false;
         activeCaptureDecision = null;
         activeMirroredDrawRanges = 0;
     }
@@ -397,7 +430,7 @@ public class UiOverlayCapture {
 
     private record PendingDownload(UiOverlayRecorder recorder, int tick, float partialTick, int width, int height,
                                    int guiScale, double sampleReplayTime, double mouseX, double mouseY, String cursorType, boolean interactive,
-                                   DownloadTarget target) {}
+                                   boolean blur, DownloadTarget target) {}
 
     private record CaptureDecision(boolean shouldCapture, UiOverlayRecorder recorder, double replayTime, double sampleReplayTime, long captureNanos,
                                    int width, int height, int guiScale, String screenKey, String cursorType) {}

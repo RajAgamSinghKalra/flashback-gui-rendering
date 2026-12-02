@@ -13,7 +13,7 @@ import java.util.UUID;
 public record FlashbackCameraState(int version, List<Sample> samples) implements CustomPacketPayload {
     public static final Type<FlashbackCameraState> TYPE = new Type<>(Flashback.createIdentifier("camera_state"));
     private static final int VERSIONED_SENTINEL = -1;
-    private static final int VERSION = 5;
+    private static final int VERSION = 8;
 
     public static final StreamCodec<FriendlyByteBuf, FlashbackCameraState> STREAM_CODEC = new CameraStateStreamCodec();
 
@@ -31,13 +31,18 @@ public record FlashbackCameraState(int version, List<Sample> samples) implements
                          float qx, float qy, float qz, float qw,
                          float fov, int compatibilityFlags,
                          boolean hasEntityPose, double entityX, double entityY, double entityZ,
-                         float entityYaw, float entityPitch, float entityHeadYaw, float entityBodyYaw) {
+                         float entityYaw, float entityPitch, float entityHeadYaw, float entityBodyYaw,
+                         @Nullable RenderedView renderedView) {
         public Sample atTime(double time, float partialTick) {
             return new Sample(partialTick, time, cameraType, detached, cameraEntityUuid,
                 x, y, z, qx, qy, qz, qw, fov, compatibilityFlags, hasEntityPose,
-                entityX, entityY, entityZ, entityYaw, entityPitch, entityHeadYaw, entityBodyYaw);
+                entityX, entityY, entityZ, entityYaw, entityPitch, entityHeadYaw, entityBodyYaw, renderedView);
         }
     }
+
+    public record RenderedView(float yaw, float pitch, float hudFov, float bob, float walkDistance,
+                               boolean firstPerson, boolean bobView, boolean hideHud, boolean hideHand,
+                               float letterbox, long cinematicTake, @Nullable CameraPresentation presentation) {}
 
     public static class CameraStateStreamCodec implements StreamCodec<FriendlyByteBuf, FlashbackCameraState> {
         @Override
@@ -72,8 +77,21 @@ public record FlashbackCameraState(int version, List<Sample> samples) implements
                 float entityPitch = hasEntityPose ? friendlyByteBuf.readFloat() : 0.0f;
                 float entityHeadYaw = hasEntityPose ? friendlyByteBuf.readFloat() : entityYaw;
                 float entityBodyYaw = hasEntityPose && version >= 5 ? friendlyByteBuf.readFloat() : Float.NaN;
+                RenderedView view = null;
+                if (version >= 6 && friendlyByteBuf.readBoolean()) {
+                    float yaw = friendlyByteBuf.readFloat();
+                    float pitch = friendlyByteBuf.readFloat();
+                    float hudFov = friendlyByteBuf.readFloat();
+                    float bob = friendlyByteBuf.readFloat();
+                    float walk = friendlyByteBuf.readFloat();
+                    int flags = friendlyByteBuf.readUnsignedByte();
+                    float letterbox = friendlyByteBuf.readFloat();
+                    long take = friendlyByteBuf.readLong();
+                    view = new RenderedView(yaw, pitch, hudFov, bob, walk, (flags & 1) != 0, (flags & 2) != 0,
+                        (flags & 4) != 0, (flags & 8) != 0, letterbox, take, version >= 7 ? CameraPresentation.read(friendlyByteBuf, version) : null);
+                }
                 samples.add(new Sample(partialTick, sampleTime, cameraType, detached, cameraEntityUuid, x, y, z, qx, qy, qz, qw, fov, compatibilityFlags,
-                    hasEntityPose, entityX, entityY, entityZ, entityYaw, entityPitch, entityHeadYaw, entityBodyYaw));
+                    hasEntityPose, entityX, entityY, entityZ, entityYaw, entityPitch, entityHeadYaw, entityBodyYaw, view));
             }
             return new FlashbackCameraState(version, samples);
         }
@@ -110,6 +128,21 @@ public record FlashbackCameraState(int version, List<Sample> samples) implements
                     friendlyByteBuf.writeFloat(sample.entityPitch);
                     friendlyByteBuf.writeFloat(sample.entityHeadYaw);
                     friendlyByteBuf.writeFloat(sample.entityBodyYaw);
+                }
+                RenderedView view = sample.renderedView();
+                friendlyByteBuf.writeBoolean(view != null);
+                if (view != null) {
+                    friendlyByteBuf.writeFloat(view.yaw());
+                    friendlyByteBuf.writeFloat(view.pitch());
+                    friendlyByteBuf.writeFloat(view.hudFov());
+                    friendlyByteBuf.writeFloat(view.bob());
+                    friendlyByteBuf.writeFloat(view.walkDistance());
+                    friendlyByteBuf.writeByte((view.firstPerson() ? 1 : 0) | (view.bobView() ? 2 : 0)
+                        | (view.hideHud() ? 4 : 0) | (view.hideHand() ? 8 : 0));
+                    friendlyByteBuf.writeFloat(view.letterbox());
+                    friendlyByteBuf.writeLong(view.cinematicTake());
+                    if (view.presentation() == null) friendlyByteBuf.writeByte(0);
+                    else view.presentation().write(friendlyByteBuf);
                 }
             }
         }

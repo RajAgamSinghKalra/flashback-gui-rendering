@@ -28,14 +28,14 @@ public class RecordedCameraRenderState {
         if (sample == null) return;
         boolean recordedView = CameraStateHandler.shouldUseRecordedView();
         Entity entity = CameraStateHandler.resolveCameraEntity(sample);
-        if (entity == null) return;
 
         if (recordedView) {
             viewSample = sample;
             CameraStateHandler.applyCameraType(sample);
             Minecraft minecraft = Minecraft.getInstance();
-            if (minecraft.getCameraEntity() != entity) minecraft.setCameraEntity(entity);
+            if (entity != null && minecraft.getCameraEntity() != entity) minecraft.setCameraEntity(entity);
         }
+        if (entity == null) return;
 
         var server = Flashback.getReplayServer();
         if (server != null && lastSeekGeneration != server.getSeekGeneration()) {
@@ -46,11 +46,15 @@ public class RecordedCameraRenderState {
             activeScope = new Scope(entity);
             CameraStateHandler.applyRecordedEntityPose(sample, entity);
         }
-        if (recordedView) CameraModStateHandler.applyForCameraEntity(partialTick, sample);
+        CameraModStateHandler.applyForEntity(entity, partialTick, sample);
     }
 
     public static @Nullable FlashbackCameraState.Sample getViewSample() {
         return viewSample;
+    }
+
+    public static @Nullable com.moulberry.flashback.packet.CameraPresentation getPresentation() {
+        return viewSample == null || viewSample.renderedView() == null ? null : viewSample.renderedView().presentation();
     }
 
     public static void beginEntitySubmission() {

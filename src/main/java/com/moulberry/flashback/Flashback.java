@@ -33,6 +33,18 @@ import com.moulberry.flashback.packet.FinishedServerTick;
 import com.moulberry.flashback.packet.FlashbackForceClientTick;
 import com.moulberry.flashback.packet.FlashbackInstantlyLerp;
 import com.moulberry.flashback.packet.FlashbackRawCustomPayload;
+import com.moulberry.flashback.packet.FlashbackResetWorldOverlays;
+import com.moulberry.flashback.compat.ReplayMapVolumes;
+import com.moulberry.flashback.compat.ReplayHorizon;
+import com.moulberry.flashback.compat.ReplayEnvironment;
+import com.moulberry.flashback.compat.ReplayParticleTicks;
+import com.moulberry.flashback.packet.FlashbackEnvironment;
+import com.moulberry.flashback.packet.FlashbackBlockCrack;
+import com.moulberry.flashback.packet.FlashbackLeafSpawn;
+import com.moulberry.flashback.packet.FlashbackParticleBatch;
+import com.moulberry.flashback.visuals.ReplayParticles;
+import com.moulberry.flashback.compat.ReplayFallingLeaves;
+import com.moulberry.flashback.mixin.playback.ClientLevelParticleInvoker;
 import com.moulberry.flashback.packet.FlashbackRemoteExperience;
 import com.moulberry.flashback.packet.FlashbackRemoteFoodData;
 import com.moulberry.flashback.packet.FlashbackRemoteSelectHotbarSlot;
@@ -357,6 +369,11 @@ public class Flashback implements ModInitializer, ClientModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(FlashbackCameraModState.TYPE, FlashbackCameraModState.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FlashbackSetBorderLerpStartTime.TYPE, FlashbackSetBorderLerpStartTime.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FlashbackRawCustomPayload.TYPE, FlashbackRawCustomPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FlashbackResetWorldOverlays.TYPE, FlashbackResetWorldOverlays.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FlashbackEnvironment.TYPE, FlashbackEnvironment.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FlashbackBlockCrack.TYPE, FlashbackBlockCrack.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FlashbackLeafSpawn.TYPE, FlashbackLeafSpawn.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FlashbackParticleBatch.TYPE, FlashbackParticleBatch.STREAM_CODEC);
     }
 
     @Override
@@ -427,6 +444,8 @@ public class Flashback implements ModInitializer, ClientModInitializer {
         ActionRegistry.register(ActionRealTimeClock.INSTANCE);
         ActionRegistry.register(ActionCameraState.INSTANCE);
         ActionRegistry.register(ActionCameraModState.INSTANCE);
+        ActionRegistry.register(com.moulberry.flashback.action.ActionPlayerAnimation.INSTANCE);
+        ActionRegistry.register(ActionChestLidSnapshot.INSTANCE);
 
         KeyframeRegistry.register(CameraKeyframeType.INSTANCE);
         KeyframeRegistry.register(CameraOrbitKeyframeType.INSTANCE);
@@ -442,13 +461,13 @@ public class Flashback implements ModInitializer, ClientModInitializer {
 
         ClientPlayNetworking.registerGlobalReceiver(FlashbackForceClientTick.TYPE, (payload, context) -> {
             if (Flashback.isInReplay()) {
-                Minecraft.getInstance().tick();
+                ReplayParticleTicks.tick(context.client());
             }
         });
 
         ClientPlayNetworking.registerGlobalReceiver(FlashbackClearParticles.TYPE, (payload, context) -> {
             if (Flashback.isInReplay()) {
-                Minecraft.getInstance().particleEngine.clearParticles();
+                ReplayParticleTicks.clear(context.client());
             }
         });
 
@@ -535,6 +554,31 @@ public class Flashback implements ModInitializer, ClientModInitializer {
             }
         });
 
+        ClientPlayNetworking.registerGlobalReceiver(FlashbackResetWorldOverlays.TYPE, (payload, context) -> {
+            if (Flashback.isInReplay()) {
+                ReplayMapVolumes.resetPlayback();
+                ReplayHorizon.resetPlayback();
+            }
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(FlashbackEnvironment.TYPE, (payload, context) -> {
+            if (Flashback.isInReplay()) ReplayEnvironment.apply(context.client(), payload);
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(FlashbackBlockCrack.TYPE, (payload, context) -> {
+            if (Flashback.isInReplay() && context.client().level instanceof ClientLevelParticleInvoker level) {
+                level.flashback$addBreakingParticles(payload.pos(), payload.side(), payload.state());
+            }
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(FlashbackLeafSpawn.TYPE, (payload, context) -> {
+            if (Flashback.isInReplay() && context.client().level != null) ReplayFallingLeaves.replay(payload);
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(FlashbackParticleBatch.TYPE, (payload, context) -> {
+            if (Flashback.isInReplay()) ReplayParticles.apply(context.client(), payload);
+        });
+
         ClientPlayNetworking.registerGlobalReceiver(FlashbackRawCustomPayload.TYPE, (payload, context) -> {
             if (Flashback.isInReplay()) {
                 var connection = context.client().getConnection();
@@ -542,14 +586,18 @@ public class Flashback implements ModInitializer, ClientModInitializer {
 
                 if (connection.getConnection().getPacketListener() instanceof ClientCommonPacketListener listener) {
                     var buffer = new RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(payload.packetBytes()), connection.registryAccess());
-                    if (payload.configPhase()) {
-                        if (listener instanceof ClientConfigurationPacketListener) {
-                            var customPayloadPacket = ClientboundCustomPayloadPacket.CONFIG_STREAM_CODEC.decode(buffer);
+                    try {
+                        if (payload.configPhase()) {
+                            if (listener instanceof ClientConfigurationPacketListener) {
+                                var customPayloadPacket = ClientboundCustomPayloadPacket.CONFIG_STREAM_CODEC.decode(buffer);
+                                customPayloadPacket.handle(listener);
+                            }
+                        } else if (listener instanceof ClientPacketListener) {
+                            var customPayloadPacket = ClientboundCustomPayloadPacket.GAMEPLAY_STREAM_CODEC.decode(buffer);
                             customPayloadPacket.handle(listener);
                         }
-                    } else if (listener instanceof ClientPacketListener) {
-                        var customPayloadPacket = ClientboundCustomPayloadPacket.GAMEPLAY_STREAM_CODEC.decode(buffer);
-                        customPayloadPacket.handle(listener);
+                    } finally {
+                        buffer.release();
                     }
                 }
             }
@@ -1373,7 +1421,6 @@ public class Flashback implements ModInitializer, ClientModInitializer {
 
             UUID replayUuid = UUID.randomUUID();
             Path replayTemp = TempFolderProvider.createTemp(TempFolderProvider.TempFolderType.SERVER, replayUuid);
-            FileUtils.deleteDirectory(replayTemp.toFile());
 
             LevelStorageSource source = new LevelStorageSource(replayTemp.resolve("saves"), replayTemp.resolve("backups"),
                 Minecraft.getInstance().directoryValidator(), Minecraft.getInstance().getFixerUpper());

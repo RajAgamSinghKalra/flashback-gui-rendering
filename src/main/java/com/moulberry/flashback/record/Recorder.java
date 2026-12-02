@@ -16,6 +16,14 @@ import com.moulberry.flashback.RegistryMetaHelper;
 import com.moulberry.flashback.action.*;
 import com.moulberry.flashback.compat.BobbyUtil;
 import com.moulberry.flashback.compat.CameraModCompatibility;
+import com.moulberry.flashback.compat.CinematicCameraState;
+import com.moulberry.flashback.compat.CinematicFocusState;
+import com.moulberry.flashback.compat.CinematicMusicState;
+import com.moulberry.flashback.compat.ShoulderCrosshairState;
+import com.moulberry.flashback.compat.ShoulderCameraOpacity;
+import com.moulberry.flashback.compat.ZoomCameraState;
+import com.moulberry.flashback.packet.CameraPresentation;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import com.moulberry.flashback.compat.DistantHorizonsSupport;
 import com.moulberry.flashback.ext.ClientClockManagerExt;
 import com.moulberry.flashback.io.AsyncReplaySaver;
@@ -27,6 +35,15 @@ import com.moulberry.flashback.packet.FlashbackCameraState;
 import com.moulberry.flashback.ui.UiOverlayCapture;
 import com.moulberry.flashback.ui.UiOverlayRecorder;
 import com.moulberry.flashback.visuals.CameraStateHandler;
+import com.moulberry.flashback.action.ActionPlayerAnimation;
+import com.moulberry.flashback.action.ActionChestLidSnapshot;
+import com.moulberry.flashback.compat.ReplayHorizon;
+import com.moulberry.flashback.compat.ReplayEnvironment;
+import com.moulberry.flashback.packet.FlashbackEnvironment;
+import com.moulberry.flashback.compat.ReplayMapVolumes;
+import com.moulberry.flashback.packet.FlashbackResetWorldOverlays;
+import com.moulberry.flashback.playback.ReplayServer;
+import com.moulberry.flashback.visuals.RecordedPlayerAnimation;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.fabric.api.networking.v1.context.PacketContext;
@@ -72,6 +89,8 @@ import net.minecraft.network.protocol.game.*;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.server.RegistryLayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
@@ -93,6 +112,9 @@ import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.ChestLidController;
+import net.minecraft.world.level.block.entity.EnderChestBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.maps.MapDecoration;
 import net.minecraft.world.level.saveddata.maps.MapId;
@@ -127,11 +149,13 @@ public class Recorder {
     private int writtenTicksInChunk = 0;
     private int writtenTicks = 0;
     private final FlashbackMeta metadata = new FlashbackMeta();
+    private final ParticleCapture particleCapture = new ParticleCapture();
     private boolean hasTakenScreenshot = false;
     private NativeImage finishedScreenshot = null;
 
     private record PacketWithPhase(Packet<?> packet, ConnectionProtocol phase){}
     private final Queue<PacketWithPhase> pendingPackets = new ConcurrentLinkedQueue<>();
+    private @Nullable FlashbackEnvironment lastEnvironment;
 
     private record Position(double x, double y, double z, float yaw, float pitch, float headYRot, boolean onGround) {
         public Position {
@@ -200,6 +224,8 @@ public class Recorder {
         if (FabricLoader.getInstance().isModLoaded("waveycapes")) {
             this.metadata.waveyCapeWindPhase = (int) Math.floorMod(System.currentTimeMillis(), 3240L);
         }
+        this.metadata.itemAtlasStartTick = com.moulberry.flashback.visuals.ReplayTextureClock.ITEMS.liveTicks();
+        this.metadata.blockAtlasStartTick = com.moulberry.flashback.visuals.ReplayTextureClock.BLOCKS.liveTicks();
 
         String worldName = null;
         ServerData serverData = Minecraft.getInstance().getCurrentServer();
@@ -301,6 +327,8 @@ public class Recorder {
     private int trackAccuratePositionCounter = 10;
     private final List<FlashbackCameraState.Sample> cameraStateSamples = new ArrayList<>();
     private final List<FlashbackCameraModState.Sample> cameraModStateSamples = new ArrayList<>();
+    private final List<RecordedPlayerAnimation.Sample> playerAnimationSamples = new ArrayList<>();
+    private final double[] lastPlayerAnimationTimes = new double[RecordedPlayerAnimation.Track.values().length];
     private double lastCameraStateSampleTick = -1.0;
 
     public void trackPartialPosition(Entity entity, float partialTick) {
@@ -357,11 +385,15 @@ public class Recorder {
         }
     }
 
-    public void trackCameraState(Camera camera, float partialTick) {
-        this.trackCameraState(camera, partialTick, false);
+    private FlashbackCameraState.@Nullable RenderedView lastRenderedCamera;
+    private final CinematicMusicState cinematicMusic = new CinematicMusicState();
+
+    public void trackCameraState(Camera camera, CameraRenderState rendered, boolean bobView, float partialTick, float hudPartialTick) {
+        this.trackCameraState(camera, rendered, bobView, partialTick, hudPartialTick, false);
     }
 
-    private void trackCameraState(Camera camera, float partialTick, boolean pausingUiTick) {
+    private void trackCameraState(Camera camera, @Nullable CameraRenderState rendered, boolean bobView, float partialTick,
+                                  float hudPartialTick, boolean pausingUiTick) {
         if (this.closeForWriting || this.isPaused || (!pausingUiTick && Minecraft.getInstance().isPaused())) {
             return;
         }
@@ -372,18 +404,30 @@ public class Recorder {
         }
 
         Entity cameraEntity = camera.entity();
-        Vec3 position = camera.position();
+        Vec3 position = rendered == null ? camera.position() : rendered.pos;
+        boolean detached = camera.isDetached();
+        if (rendered != null) {
+            var cinematic = CinematicCameraState.capture();
+            var presentation = new CameraPresentation(ShoulderCrosshairState.capture(), ZoomCameraState.capture(hudPartialTick),
+                CinematicFocusState.capture(), this.cinematicMusic.capture(sampleTick, partialTick), cinematic.passiveChat(),
+                detached ? ShoulderCameraOpacity.capture(cameraEntity, partialTick) : 1f);
+            var entityState = rendered.entityRenderState;
+            this.lastRenderedCamera = new FlashbackCameraState.RenderedView(rendered.yRot, rendered.xRot, rendered.hudFov,
+                entityState.bob, entityState.backwardsInterpolatedWalkDistance, rendered.isFirstPerson && !detached,
+                bobView, cinematic.hideHud(), cinematic.hideHand(), cinematic.letterbox(), cinematic.take(), presentation);
+        }
         this.cameraStateSamples.add(CameraStateHandler.createSample(
             Mth.clamp(partialTick, 0.0f, 1.0f),
             sampleTick,
             Minecraft.getInstance().options.getCameraType(),
-            camera.isDetached(),
+            detached,
             cameraEntity,
             position.x,
             position.y,
             position.z,
-            camera.rotation(),
-            camera.getFov()
+            rendered == null ? camera.rotation() : rendered.orientation,
+            camera.getFov(),
+            this.lastRenderedCamera
         ));
         this.trackCameraModState(sampleTick, cameraEntity);
         this.lastCameraStateSampleTick = sampleTick;
@@ -424,12 +468,23 @@ public class Recorder {
                 !minecraft.isPaused() && !this.isPaused && isLevelLoaded) {
             this.writeEntityPositions();
             this.writeLocalData();
+            RecordedPlayerAnimation.captureItemUse(minecraft.player, 0.0f);
 
             if (trackAccurateFirstPersonPosition) {
                 this.writeAccurateFirstPersonPosition(localPlayerUpdatesPerSecond);
             }
             this.writeCameraState();
             this.writeCameraModState();
+            this.writePlayerAnimations();
+            var particleBatch = this.particleCapture.drain(minecraft.level);
+            if (particleBatch != null) {
+                this.asyncReplaySaver.writeGamePackets(this.gamePacketCodec, List.of(new ClientboundCustomPayloadPacket(particleBatch)));
+            }
+            var environment = ReplayEnvironment.capture();
+            if (environment != null && !ReplayEnvironment.same(environment, this.lastEnvironment)) {
+                this.asyncReplaySaver.writeGamePackets(this.gamePacketCodec, List.of(new ClientboundCustomPayloadPacket(environment)));
+                this.lastEnvironment = environment;
+            }
 
             wroteNewTick = true;
             this.asyncReplaySaver.submit(writer -> writer.startAndFinishAction(ActionNextTick.INSTANCE));
@@ -463,9 +518,10 @@ public class Recorder {
             // UI capture advances the replay clock even while the world is paused.
             // Preserve the stationary camera on the same clock, or playback has a
             // gap for the duration of the open pause screen.
-            this.trackCameraState(minecraft.gameRenderer.mainCamera(), 0.0f, true);
+            this.trackCameraState(minecraft.gameRenderer.mainCamera(), null, false, 0.0f, 0.0f, true);
             this.writeCameraState();
             this.writeCameraModState();
+            this.writePlayerAnimations();
             wroteNewTick = true;
             this.asyncReplaySaver.submit(writer -> writer.startAndFinishAction(ActionNextTick.INSTANCE));
             this.writtenTicksInChunk += 1;
@@ -499,6 +555,7 @@ public class Recorder {
             chunkMeta.duration = this.writtenTicksInChunk;
             this.metadata.chunks.put(chunkName, chunkMeta);
             this.metadata.totalTicks = this.writtenTicks;
+            this.metadata.recordedParticleTypes = this.particleCapture.recordedTypes();
             String metadata = GSON.toJson(this.metadata.toJson());
 
             this.asyncReplaySaver.writeReplayChunk(chunkName, metadata);
@@ -588,6 +645,32 @@ public class Recorder {
             writer.finishAction(ActionCameraModState.INSTANCE);
         });
         this.cameraModStateSamples.clear();
+    }
+
+    public double reservePlayerAnimationSample(RecordedPlayerAnimation.Track track, float partialTick) {
+        if (this.closeForWriting || this.isPaused || Minecraft.getInstance().isPaused()) return Double.NaN;
+        double time = this.writtenTicks + 1.0 + Mth.clamp(partialTick, 0.0f, 1.0f);
+        int index = track.ordinal();
+        if (!Double.isFinite(time) || time - this.lastPlayerAnimationTimes[index] < 20.0 / 60.0 - 0.00001) {
+            return Double.NaN;
+        }
+        this.lastPlayerAnimationTimes[index] = time;
+        return time;
+    }
+
+    public void addPlayerAnimationSample(RecordedPlayerAnimation.Sample sample) {
+        this.playerAnimationSamples.add(sample);
+    }
+
+    private void writePlayerAnimations() {
+        if (this.playerAnimationSamples.isEmpty()) return;
+        var samples = List.copyOf(this.playerAnimationSamples);
+        this.playerAnimationSamples.clear();
+        this.asyncReplaySaver.submit(writer -> {
+            writer.startAction(ActionPlayerAnimation.INSTANCE);
+            for (var sample : samples) sample.write(writer.friendlyByteBuf());
+            writer.finishAction(ActionPlayerAnimation.INSTANCE);
+        });
     }
 
     private void writeAccurateFirstPersonPosition(int localPlayerUpdatesPerSecond) {
@@ -1013,6 +1096,20 @@ public class Recorder {
         }
     }
 
+    public void captureParticle(ClientLevel level, Identifier id, ParticleOptions options, net.minecraft.client.particle.Particle particle,
+                                double x, double y, double z, double vx, double vy, double vz) {
+        if (level == null || this.isPaused || !this.readyToWrite()) return;
+        this.particleCapture.record(level, id, options, particle, x, y, z, vx, vy, vz);
+    }
+
+    public void scaleCapturedParticle(net.minecraft.client.particle.Particle particle, float multiplier) {
+        this.particleCapture.scale(particle, multiplier);
+    }
+
+    public void setCapturedParticleSpeed(net.minecraft.client.particle.Particle particle, double x, double y, double z) {
+        this.particleCapture.speed(particle, x, y, z);
+    }
+
     public void writeLevelEvent(int type, BlockPos blockPos, int data, boolean globalEvent) {
         if (!this.readyToWrite()) {
             return;
@@ -1395,10 +1492,45 @@ public class Recorder {
         writeCustomSnapshot(gamePackets::add);
 
         this.asyncReplaySaver.writeGamePackets(this.gamePacketCodec, gamePackets);
+        this.writeChestLidSnapshot(chunksList);
 
         if (asActualSnapshot) {
             this.asyncReplaySaver.submit(ReplayWriter::endSnapshot);
         }
+    }
+
+    private void writeChestLidSnapshot(AtomicReferenceArray<LevelChunk> chunks) {
+        record Lid(BlockPos pos, float openness, boolean opening) {}
+        List<Lid> lids = new ArrayList<>();
+        for (int i = 0; i < chunks.length(); i++) {
+            var chunk = chunks.get(i);
+            if (chunk == null) continue;
+            for (var blockEntity : chunk.getBlockEntities().values()) {
+                ChestLidController controller = switch (blockEntity) {
+                    case ChestBlockEntity chest -> chest.chestLidController;
+                    case EnderChestBlockEntity chest -> chest.chestLidController;
+                    default -> null;
+                };
+                if (controller == null || !ReplayServer.tracksChestLid(blockEntity.getBlockState().getBlock())) continue;
+
+                float openness = controller.getOpenness(1f);
+                if (openness > 0f || controller.shouldBeOpen) {
+                    lids.add(new Lid(blockEntity.getBlockPos(), openness, controller.shouldBeOpen));
+                }
+            }
+        }
+
+        this.asyncReplaySaver.submit(writer -> {
+            writer.startAction(ActionChestLidSnapshot.INSTANCE);
+            var buffer = writer.friendlyByteBuf();
+            buffer.writeVarInt(lids.size());
+            for (Lid lid : lids) {
+                buffer.writeBlockPos(lid.pos());
+                buffer.writeFloat(lid.openness());
+                buffer.writeBoolean(lid.opening());
+            }
+            writer.finishAction(ActionChestLidSnapshot.INSTANCE);
+        });
     }
 
     private void writeChunkDataSnapshot(AtomicReferenceArray<LevelChunk> chunksList, ClientChunkCache clientChunkCache, ClientLevel level, LocalPlayer localPlayer, List<Packet<? super ClientGamePacketListener>> gamePackets) {
@@ -1475,7 +1607,16 @@ public class Recorder {
     }
 
     public void writeCustomSnapshot(Consumer<Packet<? super ClientGamePacketListener>> consumer) {
-        // Mods can mixin here if they want to add custom actions (using this.asyncReplayServer) or packets
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null) return;
+        if (ReplayMapVolumes.loaded() || ReplayHorizon.loaded()) {
+            consumer.accept(new ClientboundCustomPayloadPacket(FlashbackResetWorldOverlays.INSTANCE));
+            ReplayMapVolumes.writeSnapshot(level, payload -> consumer.accept(new ClientboundCustomPayloadPacket(payload)));
+            ReplayHorizon.writeSnapshot(payload -> consumer.accept(new ClientboundCustomPayloadPacket(payload)));
+        }
+        var environment = ReplayEnvironment.capture();
+        if (environment != null) consumer.accept(new ClientboundCustomPayloadPacket(environment));
+        this.lastEnvironment = environment;
     }
 
 }

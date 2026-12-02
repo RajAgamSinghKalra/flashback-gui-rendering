@@ -43,8 +43,22 @@ public class PixelFormatHelper {
         return bestPixelFormat;
     }
 
+    static void validateEncoder(String codecName) {
+        try (AVCodec encoder = findEncoder(codecName)) {
+            // Validate before the export claims any frame buffers.
+        }
+    }
+
+    private static AVCodec findEncoder(String codecName) {
+        AVCodec codec = avcodec.avcodec_find_encoder_by_name(codecName);
+        if (codec == null || codec.isNull()) {
+            throw new IllegalArgumentException("Encoder '" + codecName + "' is unavailable. Choose another encoder.");
+        }
+        return codec;
+    }
+
     private static int calculateBestPixelFormat(String codecName, int srcPixelFormat, boolean transparent) {
-        try (AVCodec codec = avcodec.avcodec_find_encoder_by_name(codecName)) {
+        try (AVCodec codec = findEncoder(codecName)) {
             IntList supportedFormats = new IntArrayList();
 
             IntPointer pixFmts = codec.pix_fmts();

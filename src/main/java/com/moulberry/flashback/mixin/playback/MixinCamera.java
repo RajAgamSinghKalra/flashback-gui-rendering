@@ -28,6 +28,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector2f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 import org.spongepowered.asm.mixin.Unique;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
@@ -78,10 +79,20 @@ public abstract class MixinCamera {
     @Shadow
     private float fov;
 
+    @Shadow private float hudFov;
+    @Shadow private boolean detached;
+    @Shadow private float xRot;
+    @Shadow private float yRot;
+    @Shadow @Final private Quaternionf rotation;
+    @Shadow @Final private Vector3f up;
+    @Shadow @Final private Vector3f left;
     @Shadow
     private Vec3 position;
 
     @Shadow @Final private Vector3f forwards;
+    @Shadow @Final private static Vector3fc FORWARDS;
+    @Shadow @Final private static Vector3fc UP;
+    @Shadow @Final private static Vector3fc LEFT;
     @Unique private FlashbackCameraState.@Nullable Sample flashback$appliedView;
     @Unique private boolean flashback$fixedRotation;
 
@@ -102,7 +113,17 @@ public abstract class MixinCamera {
         if (this.entity == null || !flashback$isMainCamera()) return;
 
         var sample = RecordedCameraRenderState.getViewSample();
-        if (sample != null) this.setPosition(sample.x(), sample.y(), sample.z());
+        if (sample != null) {
+            this.setPosition(sample.x(), sample.y(), sample.z());
+            this.detached = sample.detached();
+            if (!this.isPanoramicMode) this.fov = sample.fov();
+            var view = sample.renderedView();
+            if (view != null) {
+                this.xRot = view.pitch();
+                this.yRot = view.yaw();
+                this.hudFov = view.hudFov();
+            }
+        }
 
         ExportJob job = Flashback.EXPORT_JOB;
         int face = job == null ? -1 : job.getPanoramaFace();
@@ -113,6 +134,10 @@ public abstract class MixinCamera {
             this.flashback$fixedRotation = true;
         } else if (sample != null) {
             this.flashback$appliedView = sample;
+            this.rotation.set(sample.qx(), sample.qy(), sample.qz(), sample.qw());
+            FORWARDS.rotate(this.rotation, this.forwards);
+            UP.rotate(this.rotation, this.up);
+            LEFT.rotate(this.rotation, this.left);
             this.matrixPropertiesDirty |= 3;
         } else if (IrisShaderCompatibility.shouldAllowCameraOverrides("accurate replay camera pose")) {
             float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
@@ -128,13 +153,6 @@ public abstract class MixinCamera {
     @Unique
     private boolean flashback$isMainCamera() {
         return this.minecraft.gameRenderer.mainCamera() == (Object) this;
-    }
-
-    @Inject(method = "update", at = @At("RETURN"))
-    public void flashback$recordFinalCamera(DeltaTracker deltaTracker, CallbackInfo ci) {
-        if (Flashback.RECORDER != null && this.entity != null && flashback$isMainCamera()) {
-            Flashback.RECORDER.trackCameraState((Camera)(Object)this, deltaTracker.getGameTimeDeltaPartialTick(false));
-        }
     }
 
     @WrapMethod(method = "getCameraEntityPartialTicks")

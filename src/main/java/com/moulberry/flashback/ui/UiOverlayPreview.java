@@ -19,6 +19,7 @@ public class UiOverlayPreview {
     private static @Nullable DynamicTexture texture;
     private static int textureWidth;
     private static int textureHeight;
+    private static @Nullable UiOverlayPlayback.PreviewFrame uploadedFrame;
 
     public static void extract(GuiGraphicsExtractor guiGraphics) {
         ReplayServer replayServer = Flashback.getReplayServer();
@@ -38,6 +39,8 @@ public class UiOverlayPreview {
         if (activePlayback == null) {
             return;
         }
+        var frame = activePlayback.previewFrame(replayServer.getPartialReplayTick());
+        if (frame == null) return;
 
         Minecraft minecraft = Minecraft.getInstance();
         RenderTarget mainTarget = minecraft.gameRenderer.mainRenderTarget();
@@ -51,10 +54,13 @@ public class UiOverlayPreview {
             return;
         }
 
-        NativeImage pixels = texture.getPixels();
-        pixels.fillRect(0, 0, width, height, 0x00000000);
-        activePlayback.compositeOverlay(pixels, replayServer.getPartialReplayTick());
-        texture.upload();
+        if (!frame.equals(uploadedFrame)) {
+            NativeImage pixels = texture.getPixels();
+            pixels.fillRect(0, 0, width, height, 0x00000000);
+            activePlayback.compositePreview(pixels, frame);
+            texture.upload();
+            uploadedFrame = frame;
+        }
 
         guiGraphics.nextStratum();
         guiGraphics.blit(texture.getTextureView(), texture.getSampler(), 0, 0,
@@ -73,6 +79,7 @@ public class UiOverlayPreview {
         }
         textureWidth = 0;
         textureHeight = 0;
+        uploadedFrame = null;
     }
 
     public static boolean shouldSuppressLiveGui() {
@@ -86,6 +93,21 @@ public class UiOverlayPreview {
 
         UiOverlayPlayback activePlayback = getOrCreatePlayback(replayServer);
         return activePlayback != null && activePlayback.hasVisibleRecordedScreenOverlay(replayServer.getPartialReplayTick());
+    }
+
+    public static boolean shouldReplaceHud() {
+        ReplayServer replayServer = Flashback.getReplayServer();
+        if (replayServer == null || Flashback.isExporting() || !ReplayUI.isActive()) return false;
+        if (!IrisShaderCompatibility.shouldAllowRecordedUiLiveGuiSuppression("recorded HUD preview")) return false;
+        UiOverlayPlayback activePlayback = getOrCreatePlayback(replayServer);
+        return activePlayback != null && activePlayback.includesRecordedHud(replayServer.getPartialReplayTick());
+    }
+
+    public static boolean shouldRestoreCameraOverlay() {
+        ReplayServer replayServer = Flashback.getReplayServer();
+        if (replayServer == null || Flashback.isExporting() || !ReplayUI.isActive()) return false;
+        UiOverlayPlayback activePlayback = getOrCreatePlayback(replayServer);
+        return activePlayback != null && activePlayback.hasVisibleRecordedHud(replayServer.getPartialReplayTick());
     }
 
     private static @Nullable UiOverlayPlayback getOrCreatePlayback(ReplayServer replayServer) {
@@ -115,6 +137,7 @@ public class UiOverlayPreview {
             texture.close();
         }
         texture = new DynamicTexture("flashback ui overlay preview", width, height, true);
+        uploadedFrame = null;
         textureWidth = width;
         textureHeight = height;
     }

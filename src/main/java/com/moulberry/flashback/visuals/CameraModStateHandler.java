@@ -4,7 +4,6 @@ import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.compat.CameraModCompatibility;
 import com.moulberry.flashback.packet.FlashbackCameraModState;
 import com.moulberry.flashback.packet.FlashbackCameraState;
-import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import org.jetbrains.annotations.Nullable;
@@ -25,13 +24,12 @@ public class CameraModStateHandler {
         if (!Flashback.isInReplay()) reset();
     }
 
-    public static void applyForCameraEntity(float partialTick, @Nullable FlashbackCameraState.Sample cameraSample) {
+    public static void applyForEntity(Entity entity, float partialTick, @Nullable FlashbackCameraState.Sample cameraSample) {
         if (!Flashback.isInReplay() || cameraSample == null || !CameraModCompatibility.isDoABarrelRollLoaded()) {
             return;
         }
 
-        Entity entity = Minecraft.getInstance().getCameraEntity();
-        if (entity == null || !CameraModCompatibility.hasDoABarrelRollState(entity)) {
+        if (!CameraModCompatibility.hasDoABarrelRollState(entity)) {
             return;
         }
 
@@ -63,7 +61,7 @@ public class CameraModStateHandler {
         int next = ReplayCameraTracks.upperBound(samples, sampleTime, FlashbackCameraModState.Sample::sampleTime);
         FlashbackCameraModState.Sample floor = null;
         FlashbackCameraModState.Sample ceil = null;
-        for (int i = next - 1; i >= 0 && sampleTime - samples.get(i).sampleTime() <= 1.0; i--) {
+        for (int i = next - 1; i >= 0 && sampleTime - samples.get(i).sampleTime() <= 6.0; i--) {
             var sample = samples.get(i);
             if (matches(sample, entityUuid)) {
                 floor = sample;
@@ -71,7 +69,7 @@ public class CameraModStateHandler {
             }
         }
         if (floor == null) return null;
-        for (int i = next; i < samples.size() && samples.get(i).sampleTime() - sampleTime <= 1.0; i++) {
+        for (int i = next; i < samples.size() && samples.get(i).sampleTime() - sampleTime <= 6.0; i++) {
             var sample = samples.get(i);
             if (matches(sample, entityUuid)) {
                 ceil = sample;
@@ -96,7 +94,7 @@ public class CameraModStateHandler {
     }
 
     private static @Nullable CameraModCompatibility.DoABarrelRollState deriveDoABarrelRollStateFromCameraSample(FlashbackCameraState.Sample cameraSample) {
-        if ((cameraSample.compatibilityFlags() & CameraModCompatibility.FLAG_DO_A_BARREL_ROLL) == 0) {
+        if (cameraSample.detached() || (cameraSample.compatibilityFlags() & CameraModCompatibility.FLAG_DO_A_BARREL_ROLL) == 0) {
             return null;
         }
 

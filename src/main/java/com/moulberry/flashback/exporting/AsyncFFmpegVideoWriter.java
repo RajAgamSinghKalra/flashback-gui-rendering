@@ -61,8 +61,6 @@ public class AsyncFFmpegVideoWriter implements AutoCloseable, VideoWriter {
         if (this.started) {
             return;
         }
-        this.started = true;
-
         try {
             FFmpegLogCallback.set();
 
@@ -174,6 +172,7 @@ public class AsyncFFmpegVideoWriter implements AutoCloseable, VideoWriter {
                 rescaleThread.start();
             }
             encodeThread.start();
+            this.started = true;
         } catch (IOException e) {
             throw SneakyThrow.sneakyThrow(e);
         }
@@ -364,7 +363,12 @@ public class AsyncFFmpegVideoWriter implements AutoCloseable, VideoWriter {
     }
 
     public void encode(ImageFrame src) {
-        this.tryStart(src.ffmpegPixelFormat());
+        try {
+            this.tryStart(src.ffmpegPixelFormat());
+        } catch (Throwable failure) {
+            src.close();
+            throw failure;
+        }
 
         checkEncodeError(src);
 

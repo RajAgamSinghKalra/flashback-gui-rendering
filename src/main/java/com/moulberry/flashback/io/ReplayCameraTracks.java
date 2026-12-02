@@ -4,6 +4,7 @@ import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.packet.FlashbackCameraState;
 import com.moulberry.flashback.packet.FlashbackCameraModState;
 import com.moulberry.flashback.playback.PlayableChunk;
+import com.moulberry.flashback.visuals.RecordedPlayerAnimation;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.RegistryAccess;
 
@@ -42,15 +43,18 @@ public final class ReplayCameraTracks {
         var nextChunk = chunk(next);
         var camera = new ArrayList<FlashbackCameraState.Sample>();
         var mods = new ArrayList<FlashbackCameraModState.Sample>();
+        var animation = animationLists();
         for (var future : List.of(previousChunk, currentChunk, nextChunk)) {
             var track = future.join();
             camera.addAll(track.camera());
             mods.addAll(track.mods());
+            for (int i = 0; i < animation.size(); i++) animation.get(i).addAll(track.playerAnimations().get(i));
         }
         chunks.keySet().removeIf(key -> !key.equals(start) && !key.equals(previous) && !key.equals(next));
         camera.sort(Comparator.comparingDouble(FlashbackCameraState.Sample::sampleTime));
         mods.sort(Comparator.comparingDouble(FlashbackCameraModState.Sample::sampleTime));
-        window = new Window(List.copyOf(camera), List.copyOf(mods));
+        for (var samples : animation) samples.sort(Comparator.comparingDouble(RecordedPlayerAnimation.Sample::time));
+        window = new Window(List.copyOf(camera), List.copyOf(mods), freeze(animation));
         windowStart = start;
         chunk(next == null ? null : paths.higherKey(next));
         return window;
@@ -68,8 +72,9 @@ public final class ReplayCameraTracks {
             try {
                 var camera = new ArrayList<FlashbackCameraState.Sample>();
                 var mods = new ArrayList<FlashbackCameraModState.Sample>();
-                new ReplayReader(bytes, RegistryAccess.EMPTY).readCameraTracks(start, camera, mods);
-                return new Window(List.copyOf(camera), List.copyOf(mods));
+                var animation = animationLists();
+                new ReplayReader(bytes, RegistryAccess.EMPTY).readCameraTracks(start, camera, mods, animation);
+                return new Window(List.copyOf(camera), List.copyOf(mods), freeze(animation));
             } finally {
                 bytes.release();
             }
@@ -90,7 +95,18 @@ public final class ReplayCameraTracks {
         return low;
     }
 
-    public record Window(List<FlashbackCameraState.Sample> camera, List<FlashbackCameraModState.Sample> mods) {
-        public static final Window EMPTY = new Window(List.of(), List.of());
+    private static List<List<RecordedPlayerAnimation.Sample>> animationLists() {
+        List<List<RecordedPlayerAnimation.Sample>> lists = new ArrayList<>();
+        for (var ignored : RecordedPlayerAnimation.Track.values()) lists.add(new ArrayList<>());
+        return lists;
+    }
+
+    private static List<List<RecordedPlayerAnimation.Sample>> freeze(List<List<RecordedPlayerAnimation.Sample>> lists) {
+        return lists.stream().map(List::copyOf).toList();
+    }
+
+    public record Window(List<FlashbackCameraState.Sample> camera, List<FlashbackCameraModState.Sample> mods,
+                         List<List<RecordedPlayerAnimation.Sample>> playerAnimations) {
+        public static final Window EMPTY = new Window(List.of(), List.of(), freeze(animationLists()));
     }
 }

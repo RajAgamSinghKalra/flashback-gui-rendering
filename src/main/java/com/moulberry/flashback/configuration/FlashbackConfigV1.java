@@ -95,6 +95,10 @@ public class FlashbackConfigV1 {
         @LatticeWidgetButton
         public boolean recordUiOverlay = true;
 
+        @LatticeOption(title = "flashback.option.recording.record_hud_overlay", description = "!!.description")
+        @LatticeWidgetButton
+        public boolean recordHudOverlay = true;
+
         @LatticeOption(title = "flashback.option.recording.ui_overlay_capture_fps", description = "!!.description")
         @LatticeFormatValues(formattingString = "flashback.option.fps", translate = true)
         @LatticeIntRange(min = 1, max = 60, step = 1, clampMin = 1, clampMax = 60, clampStep = 1)

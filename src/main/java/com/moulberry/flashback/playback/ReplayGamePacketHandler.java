@@ -89,6 +89,7 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
     private final BlockState FALLBACK_BLOCK_STATE = Blocks.VOID_AIR.defaultBlockState();
     private final ReplayServer replayServer;
     private final Map<UUID, PlayerInfo> playerInfoMap = new HashMap<>();
+    private final Set<UUID> listedPlayers = new HashSet<>();
     private Int2ObjectMap<Entity> pendingEntities = new Int2ObjectOpenHashMap<>();
     private ResourceKey<Level> currentDimension = null;
     public int localPlayerId = -1;
@@ -99,7 +100,30 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
     }
 
     public void clearDataForPlayingSnapshot() {
+        if (!this.playerInfoMap.isEmpty()) {
+            for (ServerPlayer viewer : this.replayServer.getReplayViewers()) {
+                var removed = this.playerInfoMap.keySet().stream().filter(id -> !id.equals(viewer.getUUID())).toList();
+                if (!removed.isEmpty()) viewer.connection.send(new ClientboundPlayerInfoRemovePacket(removed));
+            }
+        }
         this.playerInfoMap.clear();
+        this.listedPlayers.clear();
+    }
+
+    void sendRecordedPlayerList(ServerPlayer viewer) {
+        // A replay can apply its first checkpoint before a viewer joins. Entities
+        // outside tracking range still need their profile, skin and listed state.
+        if (this.playerInfoMap.isEmpty()) return;
+        var packet = ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of());
+        packet.entries = new ArrayList<>();
+        for (var entry : this.playerInfoMap.entrySet()) {
+            UUID id = entry.getKey();
+            if (id.equals(viewer.getUUID())) continue;
+            PlayerInfo info = entry.getValue();
+            packet.entries.add(new ClientboundPlayerInfoUpdatePacket.Entry(id, info.getProfile(), this.listedPlayers.contains(id),
+                info.getLatency(), info.getGameMode(), info.getTabListDisplayName(), info.showHat(), info.getTabListOrder(), null));
+        }
+        if (!packet.entries.isEmpty()) viewer.connection.send(packet);
     }
 
     private void forward(Packet<?> packet) {
@@ -121,6 +145,7 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
         if (blockState == null) {
             blockState = FALLBACK_BLOCK_STATE;
         }
+        this.replayServer.chestLids.onBlockChanged(level.dimension(), blockPos, blockState.getBlock());
         LevelChunk levelChunk = level.getChunkAt(blockPos);
         ((LevelChunkExt)levelChunk).flashback$setBlockStateWithoutUpdates(blockPos, blockState);
     }
@@ -360,7 +385,12 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
     public void handleBlockEvent(ClientboundBlockEventPacket clientboundBlockEventPacket) {
         BlockPos pos = clientboundBlockEventPacket.getPos();
 
-        BlockState blockState = this.level().getBlockState(pos);
+        ServerLevel level = this.level();
+        BlockState blockState = level.getBlockState(pos);
+        var block = clientboundBlockEventPacket.getBlock();
+        if (clientboundBlockEventPacket.getB0() == 1 && blockState.is(block) && ReplayChestLids.supports(block)) {
+            this.replayServer.handleChestLidEvent(level.dimension(), pos, block, clientboundBlockEventPacket.getB1() > 0);
+        }
 
         if (blockState.getBlock() instanceof PistonBaseBlock) {
             this.forceSendChunksDueToMovingPistonShenanigans.add(ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
@@ -953,6 +983,7 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
     public void handlePlayerInfoRemove(ClientboundPlayerInfoRemovePacket clientboundPlayerInfoRemovePacket) {
         for (UUID uuid : clientboundPlayerInfoRemovePacket.profileIds()) {
             this.playerInfoMap.remove(uuid);
+            this.listedPlayers.remove(uuid);
         }
         forward(clientboundPlayerInfoRemovePacket);
     }
@@ -977,7 +1008,11 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
 
     private void applyPlayerInfoUpdate(ClientboundPlayerInfoUpdatePacket.Action action, ClientboundPlayerInfoUpdatePacket.Entry entry, PlayerInfo playerInfo) {
         switch (action) {
-            case ADD_PLAYER, INITIALIZE_CHAT, UPDATE_LISTED -> {
+            case ADD_PLAYER, INITIALIZE_CHAT -> {
+            }
+            case UPDATE_LISTED -> {
+                if (entry.listed()) this.listedPlayers.add(entry.profileId());
+                else this.listedPlayers.remove(entry.profileId());
             }
             case UPDATE_GAME_MODE -> {
                 playerInfo.setGameMode(entry.gameMode());

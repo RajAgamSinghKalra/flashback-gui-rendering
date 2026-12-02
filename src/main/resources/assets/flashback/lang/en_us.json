@@ -39,6 +39,8 @@
   "flashback.option.recording.record_hotbar.description": "Adds first-person hotbar information into the replay",
   "flashback.option.recording.record_ui_overlay": "Record UI Overlay",
   "flashback.option.recording.record_ui_overlay.description": "Records transparent GUI overlay frames for exports. This preserves inventory, chest, furnace, chat and other rendered UI, but can make replay files much larger",
+  "flashback.option.recording.record_hud_overlay": "Record Gameplay HUD",
+  "flashback.option.recording.record_hud_overlay.description": "Captures the HUD during gameplay, including mod overlays and chat. Requires Record UI Overlay. Recorded HUD elements are baked together, and full HUD capture can increase replay size.",
   "flashback.option.recording.ui_overlay_capture_fps": "UI Overlay Capture FPS",
   "flashback.option.recording.ui_overlay_capture_fps.description": "Maximum UI overlay samples recorded per second. Lower values reduce recording overhead; 60 preserves smooth UI motion for 60 FPS exports",
   "flashback.option.recording.local_player_updates_per_second": "First-person Updates",

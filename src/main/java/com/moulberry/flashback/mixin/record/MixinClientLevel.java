@@ -1,13 +1,16 @@
 package com.moulberry.flashback.mixin.record;
 
 import com.moulberry.flashback.Flashback;
+import com.moulberry.flashback.packet.FlashbackBlockCrack;
 import com.moulberry.flashback.record.Recorder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.prediction.BlockStatePredictionHandler;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
@@ -50,6 +53,15 @@ public class MixinClientLevel {
     public void levelEvent(Entity player, int type, BlockPos blockPos, int data, CallbackInfo ci) {
         if (Flashback.RECORDER != null && !Flashback.RECORDER.isPaused()) {
             Flashback.RECORDER.writeLevelEvent(type, blockPos, data, false);
+        }
+    }
+
+    @Inject(method = "addBreakingParticles", at = @At("HEAD"))
+    private void flashback$recordBlockCrack(BlockPos pos, Direction side, BlockState state, CallbackInfo ci) {
+        Recorder recorder = Flashback.RECORDER;
+        if (recorder != null && !recorder.isPaused()) {
+            recorder.writePacketAsync(new ClientboundCustomPayloadPacket(new FlashbackBlockCrack(pos.immutable(), side, state)),
+                ConnectionProtocol.PLAY);
         }
     }
 

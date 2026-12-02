@@ -7,6 +7,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.world.level.storage.SavedDataStorage;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -26,6 +27,15 @@ public class MixinMinecraftServer {
             return List.of();
         }
         return original.call(resourceManager, registryAccess);
+    }
+
+    @WrapOperation(method = "stopServer", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/storage/SavedDataStorage;close()V"))
+    private void discardReplaySavedData(SavedDataStorage storage, Operation<Void> original) {
+        if ((Object)this instanceof ReplayServer) {
+            // Replay data is disposable and can reference registries from the recording.
+            storage.cache.clear();
+        }
+        original.call(storage);
     }
 
 }

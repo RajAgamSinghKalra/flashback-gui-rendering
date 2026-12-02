@@ -259,6 +259,7 @@ public class UiOverlayManifest {
         public double mouseY;
         public String cursorType = "none";
         public boolean interactive;
+        public boolean includesHud;
         public boolean blur;
         public @Nullable Layer beforeBlur;
         public @Nullable Layer afterBlur;
@@ -285,6 +286,9 @@ public class UiOverlayManifest {
             json.addProperty("cursor_type", this.cursorType);
             if (this.interactive) {
                 json.addProperty("interactive", true);
+            }
+            if (this.includesHud) {
+                json.addProperty("includes_hud", true);
             }
             json.addProperty("blur", this.blur);
             if (this.beforeBlur != null) {
@@ -330,6 +334,9 @@ public class UiOverlayManifest {
             if (json.has("interactive")) {
                 sample.interactive = json.get("interactive").getAsBoolean();
             }
+            if (json.has("includes_hud")) {
+                sample.includesHud = json.get("includes_hud").getAsBoolean();
+            }
             if (json.has("blur")) {
                 sample.blur = json.get("blur").getAsBoolean();
             }
@@ -354,6 +361,7 @@ public class UiOverlayManifest {
             copy.mouseY = this.mouseY;
             copy.cursorType = this.cursorType;
             copy.interactive = this.interactive;
+            copy.includesHud = this.includesHud;
             copy.blur = this.blur;
             copy.beforeBlur = this.beforeBlur == null ? null : this.beforeBlur.copy();
             copy.afterBlur = this.afterBlur == null ? null : this.afterBlur.copy();

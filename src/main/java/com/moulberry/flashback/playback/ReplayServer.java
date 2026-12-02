@@ -97,6 +97,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.PalettedContainer;
@@ -119,6 +120,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
@@ -164,6 +166,7 @@ public class ReplayServer extends IntegratedServer {
     public boolean isProcessingSnapshot = false;
     public List<FlashbackRawCustomPayload> customPacketsInSnapshot = new ArrayList<>();
     private boolean processedSnapshot = false;
+    final ReplayChestLids chestLids = new ReplayChestLids();
     public volatile boolean fastForwarding = false;
     public volatile boolean hasServerResourcePack = false;
 
@@ -173,6 +176,7 @@ public class ReplayServer extends IntegratedServer {
     private int printFailedDecodePacketCount = 8;
 
     private final UUID playbackUUID;
+    private final CompletableFuture<Void> serverStopped = new CompletableFuture<>();
     private final FlashbackMeta metadata;
     private final TreeMap<Integer, PlayableChunk> playableChunksByStart = new TreeMap<>();
     private final ReplayCameraTracks cameraTracks;
@@ -389,6 +393,7 @@ public class ReplayServer extends IntegratedServer {
 
                 // Send tab list customization
                 serverPlayer.connection.send(new ClientboundTabListPacket(tabListHeader, tabListFooter));
+                ReplayServer.this.gamePacketHandler.sendRecordedPlayerList(serverPlayer);
 
                 // Send world border
                 serverPlayer.connection.send(new ClientboundInitializeBorderPacket(serverLevel.getWorldBorder()));
@@ -486,6 +491,38 @@ public class ReplayServer extends IntegratedServer {
 
     public int getReplayTick() {
         return this.targetTick;
+    }
+
+    public static boolean tracksChestLid(Block block) {
+        return ReplayChestLids.supports(block);
+    }
+
+    public float getChestLidOpenness(ResourceKey<Level> dimension, BlockPos pos, Block block, double time) {
+        return this.chestLids.openness(dimension, pos, block, time);
+    }
+
+    void handleChestLidEvent(ResourceKey<Level> dimension, BlockPos pos, Block block, boolean opening) {
+        this.chestLids.onEvent(dimension, pos, block, opening, this.currentTick);
+    }
+
+    public void handleChestLidSnapshot(RegistryFriendlyByteBuf buffer) {
+        int count = buffer.readVarInt();
+        if (count < 0 || count > buffer.readableBytes() / (Long.BYTES + Float.BYTES + 1)) {
+            throw new IllegalArgumentException("Invalid chest lid snapshot count: " + count);
+        }
+        this.chestLids.clear();
+        ServerLevel level = this.gamePacketHandler.level();
+        for (int i = 0; i < count; i++) {
+            BlockPos pos = buffer.readBlockPos();
+            float openness = buffer.readFloat();
+            boolean opening = buffer.readBoolean();
+            if (level != null && openness >= 0f && openness <= 1f) {
+                Block block = level.getBlockState(pos).getBlock();
+                if (ReplayChestLids.supports(block)) {
+                    this.chestLids.restore(level.dimension(), pos, block, openness, opening, this.currentTick);
+                }
+            }
+        }
     }
 
     private int lastReplayTick;
@@ -699,7 +736,7 @@ public class ReplayServer extends IntegratedServer {
                 friendlyByteBuf.readVarInt(); // skip packet id
                 int dataSize = end - friendlyByteBuf.readerIndex();
                 if (dataSize < 0) return;
-                byte[] rawBytes = ByteBufUtil.getBytes(friendlyByteBuf.readBytes(dataSize));
+                byte[] rawBytes = ByteBufUtil.getBytes(friendlyByteBuf, friendlyByteBuf.readerIndex(), dataSize, true);
 
                 var rawCustomPayload = new FlashbackRawCustomPayload(rawBytes, false);
 
@@ -968,6 +1005,11 @@ public class ReplayServer extends IntegratedServer {
             this.jumpToTick = -1;
             if (this.targetTick < this.currentTick || this.targetTick > this.currentTick + 2) {
                 this.seekGeneration++;
+                if (this.targetTick > this.currentTick) {
+                    for (ReplayPlayer viewer : this.replayViewers) {
+                        ServerPlayNetworking.send(viewer, FlashbackClearParticles.INSTANCE);
+                    }
+                }
             }
         } else if (!this.replayPaused && this.targetTick < this.totalTicks) {
             // Normal playback
@@ -1041,6 +1083,11 @@ public class ReplayServer extends IntegratedServer {
             }
 
             Entity camera = replayViewer.getCamera();
+            if (camera == replayViewer) {
+                // The recorded view selects its avatar on the client. It still needs
+                // inventory data even while the server camera belongs to the editor.
+                camera = replayViewer.level().getEntity(this.gamePacketHandler.localPlayerId);
+            }
             if (camera != replayViewer && camera instanceof Player playerCamera) {
                 Inventory inventory = playerCamera.getInventory();
                 if (!Objects.equals(replayViewer.lastFirstPersonDataUUID, playerCamera.getUUID())) {
@@ -1103,6 +1150,7 @@ public class ReplayServer extends IntegratedServer {
 
         tickResourcePacks(editorState);
 
+        this.chestLids.publish(this.currentTick);
         if (this.sendFinishedServerTick.compareAndExchange(true, false)) {
             for (ReplayPlayer replayViewer : this.replayViewers) {
                 ServerPlayNetworking.send(replayViewer, FinishedServerTick.INSTANCE);
@@ -1262,7 +1310,6 @@ public class ReplayServer extends IntegratedServer {
             for (ReplayPlayer replayViewer : this.replayViewers) {
                 replayViewer.connection.chunkSender.sendNextChunks(replayViewer);
                 ServerPlayNetworking.send(replayViewer, FlashbackInstantlyLerp.INSTANCE);
-                ServerPlayNetworking.send(replayViewer, FlashbackClearParticles.INSTANCE);
             }
             for (ServerLevel level : this.getAllLevels()) {
                 for (ServerPlayer player : level.players()) {
@@ -1383,8 +1430,8 @@ public class ReplayServer extends IntegratedServer {
 
         if (shouldJump) {
             Map.Entry<Integer, PlayableChunk> entry = this.playableChunksByStart.floorEntry(this.targetTick);
-            this.playSnapshot(entry.getValue().getOrLoadReplayReader(this.registryAccess()));
             this.currentTick = entry.getKey();
+            this.playSnapshot(entry.getValue().getOrLoadReplayReader(this.registryAccess()));
         }
 
         Map.Entry<Integer, PlayableChunk> entry = this.playableChunksByStart.floorEntry(this.currentTick);
@@ -1549,12 +1596,15 @@ public class ReplayServer extends IntegratedServer {
     }
 
     private void clearDataForPlayingSnapshot() {
+        this.customPacketsInSnapshot.clear();
         for (ReplayPlayer replayViewer : this.replayViewers) {
+            ServerPlayNetworking.send(replayViewer, FlashbackClearParticles.INSTANCE);
             for (UUID uuid : this.bossEvents.keySet()) {
                 replayViewer.connection.send(ClientboundBossEventPacket.createRemovePacket(uuid));
             }
         }
         this.bossEvents.clear();
+        this.chestLids.clear();
         this.gamePacketHandler.clearDataForPlayingSnapshot();
     }
 
@@ -1635,36 +1685,48 @@ public class ReplayServer extends IntegratedServer {
             try {
                 level.close();
             } catch (IOException e) {
-                throw new RuntimeException(e);
+                Flashback.LOGGER.error("Failed to close replay level {}", level.dimension().identifier(), e);
             }
         }
         this.levels.clear();
 
-        // Stop server
-        super.stopServer();
-        TempFolderProvider.deleteTemp(TempFolderProvider.TempFolderType.SERVER, this.playbackUUID);
-
-        if (this.playbackFileSystem != null) {
-            try {
-                this.playbackFileSystem.close();
-            } catch (IOException e) {
-                Flashback.LOGGER.error("Failed to close playback zip", e);
+        try {
+            super.stopServer();
+        } finally {
+            if (this.playbackFileSystem != null) {
+                try {
+                    this.playbackFileSystem.close();
+                } catch (IOException e) {
+                    Flashback.LOGGER.error("Failed to close playback zip", e);
+                }
             }
+            this.replayChunkCache.clear();
+            this.playableChunksByStart.clear();
+            this.serverStopped.complete(null);
         }
+    }
 
-        this.replayChunkCache.clear();
-        this.playableChunksByStart.clear();
+    public void clientDisconnected() {
+        // Client mods can hold files open after the server has begun stopping.
+        this.serverStopped.thenRun(() -> TempFolderProvider.deleteTemp(TempFolderProvider.TempFolderType.SERVER, this.playbackUUID));
     }
 
     public void clearReplayTempFolder() {
         Path temp = TempFolderProvider.createTemp(TempFolderProvider.TempFolderType.SERVER, this.playbackUUID);
+        Path voxyCache = temp.resolve("saves").resolve("replay").resolve("voxy");
 
         // Delete all files, but not directories
         try {
             Files.walkFileTree(temp, new SimpleFileVisitor<>() {
                 @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                    // The client can keep this database open across replay snapshots.
+                    return dir.equals(voxyCache) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+                }
+
+                @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                    if (file.getFileName().toString().equals("DistantHorizons.sqlite")) {
+                    if (file.equals(temp.resolve("flashback_pid")) || file.getFileName().toString().equals("DistantHorizons.sqlite")) {
                         return FileVisitResult.CONTINUE;
                     }
                     if (!Files.isDirectory(file)) {

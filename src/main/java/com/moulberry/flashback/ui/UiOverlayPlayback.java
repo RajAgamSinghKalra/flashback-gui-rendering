@@ -78,11 +78,9 @@ public class UiOverlayPlayback implements AutoCloseable {
     }
 
     public void composite(NativeImage target, double replayTick) {
-        this.compositeInto(target, replayTick, true);
-    }
-
-    public void compositeOverlay(NativeImage target, double replayTick) {
-        this.compositeInto(target, replayTick, false);
+        UiOverlayManifest.Sample sample = this.sampleAt(replayTick);
+        this.compositeLayers(target, sample, true);
+        this.drawCursor(target, this.cursorStateAt(replayTick, sample));
     }
 
     public boolean hasVisibleRecordedScreenOverlay(double replayTick) {
@@ -91,19 +89,37 @@ public class UiOverlayPlayback implements AutoCloseable {
             (hasLayer(sample.beforeBlur) || hasLayer(sample.afterBlur) || sample.blur);
     }
 
-    private void compositeInto(NativeImage target, double replayTick, boolean blurTarget) {
+    public boolean includesRecordedHud(double replayTick) {
         UiOverlayManifest.Sample sample = this.sampleAt(replayTick);
-        if (sample == null) {
-            this.drawCursor(target, replayTick, null);
-            return;
-        }
+        return sample != null && sample.includesHud;
+    }
 
+    public boolean hasVisibleRecordedHud(double replayTick) {
+        UiOverlayManifest.Sample sample = this.sampleAt(replayTick);
+        return sample != null && sample.includesHud && !sample.interactive
+            && (hasLayer(sample.beforeBlur) || hasLayer(sample.afterBlur));
+    }
+
+    @Nullable PreviewFrame previewFrame(double replayTick) {
+        UiOverlayManifest.Sample sample = this.sampleAt(replayTick);
+        CursorState cursor = this.cursorStateAt(replayTick, sample);
+        if (cursor != null && "none".equals(cursor.cursorType)) cursor = null;
+        if (cursor == null && (sample == null || !hasLayer(sample.beforeBlur) && !hasLayer(sample.afterBlur))) return null;
+        return new PreviewFrame(sample, cursor);
+    }
+
+    void compositePreview(NativeImage target, PreviewFrame frame) {
+        this.compositeLayers(target, frame.sample, false);
+        this.drawCursor(target, frame.cursor);
+    }
+
+    private void compositeLayers(NativeImage target, @Nullable UiOverlayManifest.Sample sample, boolean blurTarget) {
+        if (sample == null) return;
         this.compositeLayer(target, sample, sample.beforeBlur);
         if (blurTarget && sample.blur) {
             applyRecordedBlurStep(target);
         }
         this.compositeLayer(target, sample, sample.afterBlur);
-        this.drawCursor(target, replayTick, sample);
     }
 
     private @Nullable UiOverlayManifest.Sample sampleAt(double replayTick) {
@@ -251,8 +267,7 @@ public class UiOverlayPlayback implements AutoCloseable {
         }
     }
 
-    private void drawCursor(NativeImage target, double replayTick, @Nullable UiOverlayManifest.Sample layerSample) {
-        CursorState cursorState = this.cursorStateAt(replayTick, layerSample);
+    private void drawCursor(NativeImage target, @Nullable CursorState cursorState) {
         if (cursorState == null || "none".equals(cursorState.cursorType)) {
             return;
         }
@@ -520,6 +535,8 @@ public class UiOverlayPlayback implements AutoCloseable {
     }
 
     private record CursorState(String cursorType, double mouseX, double mouseY, int sourceWidth, int sourceHeight) {}
+
+    record PreviewFrame(@Nullable UiOverlayManifest.Sample sample, @Nullable CursorState cursor) {}
 
     @Override
     public void close() {

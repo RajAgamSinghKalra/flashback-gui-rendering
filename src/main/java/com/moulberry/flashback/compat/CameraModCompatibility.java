@@ -14,6 +14,12 @@ public class CameraModCompatibility {
     public static final int FLAG_DO_A_BARREL_ROLL = 1;
     public static final int FLAG_FIRST_PERSON_MODEL = 1 << 1;
     public static final int FLAG_REAL_CAMERA = 1 << 2;
+    private static final int FLAG_SHOULDER_SURFING = 1 << 3;
+    private static final int FLAG_OK_ZOOMER = 1 << 4;
+    private static final int FLAG_JI_AFK = 1 << 5;
+    private static final boolean SHOULDER_SURFING = FabricLoader.getInstance().isModLoaded("shouldersurfing");
+    private static final boolean OK_ZOOMER = FabricLoader.getInstance().isModLoaded("ok_zoomer");
+    private static final boolean JI_AFK = FabricLoader.getInstance().isModLoaded("ji-afk-cinematic");
 
     private static boolean loggedLoadedMods = false;
     private static boolean attemptedDoABarrelRollAdapter = false;
@@ -55,7 +61,8 @@ public class CameraModCompatibility {
     }
 
     public static boolean hasKnownCameraModLoaded() {
-        return isDoABarrelRollLoaded() || isFirstPersonModelLoaded() || isRealCameraLoaded();
+        return isDoABarrelRollLoaded() || isFirstPersonModelLoaded() || isRealCameraLoaded()
+            || SHOULDER_SURFING || OK_ZOOMER || JI_AFK;
     }
 
     public static boolean shouldDisableFlashbackHandSubstitution() {
@@ -175,13 +182,17 @@ public class CameraModCompatibility {
         if (isRealCameraLoaded()) {
             flags |= FLAG_REAL_CAMERA;
         }
+        if (SHOULDER_SURFING) flags |= FLAG_SHOULDER_SURFING;
+        if (OK_ZOOMER) flags |= FLAG_OK_ZOOMER;
+        if (JI_AFK) flags |= FLAG_JI_AFK;
         return flags;
     }
 
     public static String loadedCameraMods() {
         return "do_a_barrel_roll=" + isDoABarrelRollLoaded() +
             ", firstperson=" + isFirstPersonModelLoaded() +
-            ", realcamera=" + isRealCameraLoaded();
+            ", realcamera=" + isRealCameraLoaded() + ", shouldersurfing=" + SHOULDER_SURFING
+            + ", ok_zoomer=" + OK_ZOOMER + ", ji-afk-cinematic=" + JI_AFK;
     }
 
     public static void logLoadedModsOnce(String reason) {

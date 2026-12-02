@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.moulberry.flashback.FlashbackGson;
 import com.moulberry.flashback.ui.UiOverlayManifest;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
@@ -12,6 +13,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.TreeMap;
@@ -36,9 +38,12 @@ public class FlashbackMeta {
     public LinkedHashMap<String, String> modVersions = null;
     // Ordered client resource packs; absent in recordings made before this field existed.
     public List<String> resourcePacks = null;
+    public Set<Identifier> recordedParticleTypes = Set.of();
 
     // WaveyCapes wind repeats every 3240 ms. Store only its phase, not a timestamp.
     public @Nullable Integer waveyCapeWindPhase = null;
+    public @Nullable Long itemAtlasStartTick = null;
+    public @Nullable Long blockAtlasStartTick = null;
 
     public Map<String, File> distantHorizonPaths = new HashMap<>();
 
@@ -78,6 +83,13 @@ public class FlashbackMeta {
         if (this.waveyCapeWindPhase != null) {
             meta.addProperty("waveyCapeWindPhase", this.waveyCapeWindPhase);
         }
+        if (!this.recordedParticleTypes.isEmpty()) {
+            JsonArray types = new JsonArray();
+            for (Identifier type : this.recordedParticleTypes) types.add(type.toString());
+            meta.add("recordedParticleTypes", types);
+        }
+        if (itemAtlasStartTick != null) meta.addProperty("itemAtlasStartTick", itemAtlasStartTick);
+        if (blockAtlasStartTick != null) meta.addProperty("blockAtlasStartTick", blockAtlasStartTick);
 
         if (this.totalTicks > 0) {
             meta.addProperty("total_ticks", this.totalTicks);
@@ -184,6 +196,21 @@ public class FlashbackMeta {
             flashbackMeta.resourcePacks = packs;
         }
 
+        flashbackMeta.itemAtlasStartTick = readAtlasStartTick(meta, "itemAtlasStartTick");
+        flashbackMeta.blockAtlasStartTick = readAtlasStartTick(meta, "blockAtlasStartTick");
+        if (meta.has("recordedParticleTypes") && meta.get("recordedParticleTypes").isJsonArray()) {
+            var types = new LinkedHashSet<Identifier>();
+            JsonArray entries = meta.getAsJsonArray("recordedParticleTypes");
+            if (entries.size() <= 8192) {
+                for (JsonElement entry : entries) {
+                    if (entry.isJsonPrimitive() && entry.getAsJsonPrimitive().isString()) {
+                        Identifier type = Identifier.tryParse(entry.getAsString());
+                        if (type != null) types.add(type);
+                    }
+                }
+                flashbackMeta.recordedParticleTypes = Set.copyOf(types);
+            }
+        }
         if (meta.has("waveyCapeWindPhase") && meta.get("waveyCapeWindPhase").isJsonPrimitive()) {
             try {
                 int phase = meta.get("waveyCapeWindPhase").getAsInt();
@@ -259,6 +286,16 @@ public class FlashbackMeta {
         }
 
         return flashbackMeta;
+    }
+
+    private static @Nullable Long readAtlasStartTick(JsonObject meta, String key) {
+        var value = meta.get(key);
+        if (value == null || !value.isJsonPrimitive()) return null;
+        try {
+            return Math.clamp(value.getAsLong(), 0L, Integer.MAX_VALUE);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
 }

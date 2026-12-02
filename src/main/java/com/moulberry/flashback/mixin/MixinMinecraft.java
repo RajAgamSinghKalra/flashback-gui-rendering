@@ -1,6 +1,7 @@
 package com.moulberry.flashback.mixin;
 
 import com.moulberry.flashback.IrisShaderCompatibility;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -23,6 +24,7 @@ import com.moulberry.flashback.ext.WindowExt;
 import com.moulberry.flashback.keyframe.handler.MinecraftKeyframeHandler;
 import com.moulberry.flashback.keyframe.handler.TickrateKeyframeCapture;
 import com.moulberry.flashback.sound.FlashbackAudioManager;
+import com.moulberry.flashback.sound.RecordedCinematicMusic;
 import com.moulberry.flashback.state.EditorState;
 import com.moulberry.flashback.state.EditorStateManager;
 import com.moulberry.flashback.exporting.PerfectFrames;
@@ -31,6 +33,7 @@ import com.moulberry.flashback.ext.MinecraftExt;
 import com.moulberry.flashback.editor.ui.ReplayUI;
 import com.moulberry.flashback.visuals.AccurateEntityPositionHandler;
 import com.moulberry.flashback.visuals.CameraStateHandler;
+import com.moulberry.flashback.compat.ReplayEnvironment;
 import it.unimi.dsi.fastutil.floats.FloatUnaryOperator;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.server.MinecraftServer;
@@ -221,6 +224,7 @@ public abstract class MixinMinecraft extends ReentrantBlockableEventLoop<Runnabl
         ReplayServer replayServer = Flashback.getReplayServer();
 
         boolean inReplay = replayServer != null;
+        ReplayEnvironment.forgetLevel((Minecraft)(Object)this);
         if (inReplay != inReplayLast) {
             inReplayLast = inReplay;
             if (inReplay) {
@@ -246,6 +250,20 @@ public abstract class MixinMinecraft extends ReentrantBlockableEventLoop<Runnabl
 
     @Unique
     private int serverTickFreezeDelayStart = -1;
+
+    @WrapOperation(method = "tick", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/multiplayer/ClientLevel;animateTick(III)V"))
+    private void flashback$animateNearReplayCamera(ClientLevel level, int x, int y, int z, Operation<Void> original) {
+        if (Flashback.isInReplay()) {
+            var view = CameraStateHandler.shouldUseRecordedView() ? CameraStateHandler.getRecordedSample(0f) : null;
+            if (view != null) {
+                var pos = net.minecraft.core.BlockPos.containing(view.x(), view.y(), view.z());
+                original.call(level, pos.getX(), pos.getY(), pos.getZ());
+                return;
+            }
+        }
+        original.call(level, x, y, z);
+    }
     @Unique
     private double clientTickFreezeDelayStart = -1;
 
@@ -312,8 +330,9 @@ public abstract class MixinMinecraft extends ReentrantBlockableEventLoop<Runnabl
         }
     }
 
-    @Inject(method = "disconnect(Lnet/minecraft/client/gui/screens/Screen;ZZ)V", at = @At("HEAD"))
-    public void disconnectHead(Screen screen, boolean isTransferring, boolean stopSounds, CallbackInfo ci) {
+    @WrapMethod(method = "disconnect(Lnet/minecraft/client/gui/screens/Screen;ZZ)V")
+    private void flashback$disconnect(Screen screen, boolean isTransferring, boolean stopSounds, Operation<Void> original) {
+        ReplayServer replayServer = Flashback.getReplayServer();
         try {
             if (Flashback.getConfig().recordingControls.automaticallyFinish && Flashback.RECORDER != null && !isTransferring) {
                 Flashback.finishRecordingReplay();
@@ -321,10 +340,12 @@ public abstract class MixinMinecraft extends ReentrantBlockableEventLoop<Runnabl
         } catch (Exception e) {
             Flashback.LOGGER.error("Failed to finish replay on disconnect", e);
         }
-    }
 
-    @Inject(method = "disconnect(Lnet/minecraft/client/gui/screens/Screen;ZZ)V", at = @At("RETURN"))
-    public void disconnectReturn(Screen screen, boolean bl, boolean bl2, CallbackInfo ci) {
+        original.call(screen, isTransferring, stopSounds);
+        // Voxy releases its database in a tail injection on disconnect.
+        if (replayServer != null) {
+            replayServer.clientDisconnected();
+        }
         Flashback.updateIsInReplay();
     }
 
@@ -420,6 +441,7 @@ public abstract class MixinMinecraft extends ReentrantBlockableEventLoop<Runnabl
                 MinecraftKeyframeHandler keyframeHandler = new MinecraftKeyframeHandler((Minecraft) (Object) this);
                 editorState.applyKeyframes(keyframeHandler, (float) replayServer.getPartialReplayTick());
                 CameraStateHandler.setPreviewCameraKeyframed(keyframeHandler.hasAppliedCameraPosition());
+                if (!paused) RecordedCinematicMusic.apply((Minecraft)(Object)this);
             } finally {
                 if (!paused) {
                     FlashbackAudioManager.finishHandling();

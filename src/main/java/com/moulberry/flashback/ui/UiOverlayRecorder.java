@@ -38,6 +38,7 @@ public class UiOverlayRecorder {
     private static final long ENCODE_WARNING_INTERVAL_NANOS = 5_000_000_000L;
 
     private final Path recordFolder;
+    private final boolean capturesHud;
     private final UiOverlayManifest manifest = new UiOverlayManifest();
     private final Set<String> writtenFrameHashes = ConcurrentHashMap.newKeySet();
     private final Object manifestLock = new Object();
@@ -61,12 +62,17 @@ public class UiOverlayRecorder {
 
     public UiOverlayRecorder(Path recordFolder) {
         this.recordFolder = recordFolder;
+        this.capturesHud = Flashback.getConfig().recording.recordHudOverlay;
         for (int i = 0; i < this.encoderThreads.length; i++) {
             Thread thread = new Thread(this::runEncoder, "Flashback UI Overlay Encoder " + (i + 1));
             thread.setDaemon(true);
             this.encoderThreads[i] = thread;
             thread.start();
         }
+    }
+
+    public boolean capturesHud() {
+        return this.capturesHud;
     }
 
     public void recordRenderFrame() {
@@ -126,7 +132,7 @@ public class UiOverlayRecorder {
 
     public void recordFrame(int tick, float partialTick, double sampleTime, int width, int height, int guiScale,
                             @Nullable NativeImage beforeBlur, @Nullable NativeImage afterBlur,
-                            double mouseX, double mouseY, String cursorType, boolean interactive) {
+                            double mouseX, double mouseY, String cursorType, boolean interactive, boolean blur) {
         long sequence;
         synchronized (this.resultLock) {
             sequence = this.nextSequence;
@@ -134,7 +140,7 @@ public class UiOverlayRecorder {
         }
 
         FrameJob job = new FrameJob(sequence, tick, partialTick, sampleTime, width, height, guiScale, beforeBlur, afterBlur,
-            mouseX, mouseY, cursorType, interactive);
+            mouseX, mouseY, cursorType, interactive, blur);
 
         if (!this.acceptingFrames) {
             closeJob(job);
@@ -495,7 +501,7 @@ public class UiOverlayRecorder {
     private void appendStaticSample(FrameJob job, @Nullable UiOverlayManifest.Layer beforeLayer,
                                     @Nullable UiOverlayManifest.Layer afterLayer) {
         String signature = layerSignature(job, beforeLayer, afterLayer);
-        boolean clearSample = beforeLayer == null && afterLayer == null && "none".equals(job.cursorType);
+        boolean clearSample = !this.capturesHud && beforeLayer == null && afterLayer == null && "none".equals(job.cursorType);
 
         synchronized (this.manifestLock) {
             if (this.manifestClosed) {
@@ -532,7 +538,8 @@ public class UiOverlayRecorder {
         sample.mouseY = job.mouseY;
         sample.cursorType = job.cursorType;
         sample.interactive = job.interactive;
-        sample.blur = afterLayer != null;
+        sample.includesHud = this.capturesHud && !job.clearFrame;
+        sample.blur = job.blur;
         sample.beforeBlur = copyLayer(beforeLayer);
         sample.afterBlur = copyLayer(afterLayer);
         return sample;
@@ -556,7 +563,7 @@ public class UiOverlayRecorder {
             if (bounds == null) {
                 return null;
             }
-            if (isLikelyOuterEdgeArtifact(image, bounds)) {
+            if (!this.capturesHud && isLikelyOuterEdgeArtifact(image, bounds)) {
                 this.recordBackgroundTileDropped();
                 return null;
             }
@@ -596,7 +603,7 @@ public class UiOverlayRecorder {
                 if (tileBounds == null) {
                     continue;
                 }
-                if (isLikelyOuterEdgeArtifact(image, tileBounds)) {
+                if (!this.capturesHud && isLikelyOuterEdgeArtifact(image, tileBounds)) {
                     this.recordBackgroundTileDropped();
                     continue;
                 }
@@ -671,11 +678,11 @@ public class UiOverlayRecorder {
         return layer;
     }
 
-    private static @Nullable Bounds findNonTransparentBoundsInFlippedSpace(NativeImage image) {
+    private @Nullable Bounds findNonTransparentBoundsInFlippedSpace(NativeImage image) {
         return findNonTransparentBoundsInFlippedSpace(image, new Bounds(0, 0, image.getWidth(), image.getHeight()));
     }
 
-    private static @Nullable Bounds findNonTransparentBoundsInFlippedSpace(NativeImage image, Bounds searchBounds) {
+    private @Nullable Bounds findNonTransparentBoundsInFlippedSpace(NativeImage image, Bounds searchBounds) {
         int minX = image.getWidth();
         int minY = image.getHeight();
         int maxX = -1;
@@ -801,7 +808,8 @@ public class UiOverlayRecorder {
     private static String layerSignature(FrameJob job, @Nullable UiOverlayManifest.Layer beforeLayer,
                                          @Nullable UiOverlayManifest.Layer afterLayer) {
         StringBuilder builder = new StringBuilder();
-        builder.append(job.width).append('x').append(job.height).append('@').append(job.guiScale).append('|');
+        builder.append(job.width).append('x').append(job.height).append('@').append(job.guiScale)
+            .append('|').append(job.blur).append('|');
         appendLayerSignature(builder, beforeLayer);
         builder.append('|');
         appendLayerSignature(builder, afterLayer);
@@ -848,22 +856,35 @@ public class UiOverlayRecorder {
         return abgrToArgb(abgr);
     }
 
-    private static int filteredPixel(NativeImage image, int x, int y) {
+    private int filteredPixel(NativeImage image, int x, int y) {
         int pixel = getPixelArgb(image, x, y);
-        return isRecordablePixel(pixel) ? pixel : 0;
+        if (!isRecordablePixel(pixel)) return 0;
+        int alpha = pixel >>> 24;
+        if (!this.capturesHud || alpha == 255) return pixel;
+
+        // The off-screen target holds the result of blending over transparent black.
+        // Store straight alpha for the QOI decoder and the replay compositor.
+        int red = unpremultiply((pixel >>> 16) & 255, alpha);
+        int green = unpremultiply((pixel >>> 8) & 255, alpha);
+        int blue = unpremultiply(pixel & 255, alpha);
+        return (alpha << 24) | (red << 16) | (green << 8) | blue;
+    }
+
+    private static int unpremultiply(int color, int alpha) {
+        return Math.min(255, (color * 255 + alpha / 2) / alpha);
     }
 
     private static int abgrToArgb(int abgr) {
         return (abgr & 0xFF00FF00) | ((abgr & 0x00FF0000) >>> 16) | ((abgr & 0x000000FF) << 16);
     }
 
-    private static boolean isRecordablePixel(int pixel) {
+    private boolean isRecordablePixel(int pixel) {
         int alpha = pixel >>> 24;
         if (alpha == 0) {
             return false;
         }
 
-        return alpha >= DIM_BACKGROUND_ALPHA_CUTOFF || !isNearBlack(pixel);
+        return this.capturesHud || alpha >= DIM_BACKGROUND_ALPHA_CUTOFF || !isNearBlack(pixel);
     }
 
     private static boolean isNearBlack(int pixel) {
@@ -950,12 +971,13 @@ public class UiOverlayRecorder {
         private final double mouseY;
         private final String cursorType;
         private final boolean interactive;
+        private final boolean blur;
         private final boolean clearFrame;
         private final long imageBytes;
 
         private FrameJob(long sequence, int tick, float partialTick, double sampleTime, int width, int height, int guiScale,
                          @Nullable NativeImage beforeBlur, @Nullable NativeImage afterBlur,
-                         double mouseX, double mouseY, String cursorType, boolean interactive) {
+                         double mouseX, double mouseY, String cursorType, boolean interactive, boolean blur) {
             this.sequence = sequence;
             this.tick = tick;
             this.partialTick = partialTick;
@@ -969,6 +991,7 @@ public class UiOverlayRecorder {
             this.mouseY = mouseY;
             this.cursorType = cursorType;
             this.interactive = interactive;
+            this.blur = blur;
             this.clearFrame = false;
             long imageBytes = 0;
             if (beforeBlur != null) {
@@ -994,6 +1017,7 @@ public class UiOverlayRecorder {
             this.mouseY = 0.0;
             this.cursorType = "none";
             this.interactive = false;
+            this.blur = false;
             this.clearFrame = true;
             this.imageBytes = 0;
         }

@@ -184,7 +184,8 @@ public class MixinRemotePlayer extends AbstractClientPlayer implements RemotePla
         state.xBob = Mth.lerp(partialTicks, this.xBobO, this.xBob);
         state.yBob = Mth.lerp(partialTicks, this.yBobO, this.yBob);
         state.isScoping = this.isScoping();
-        state.useItemRemainingTicks = this.getUseItemRemainingTicks();
+        var recordedUse = com.moulberry.flashback.visuals.RecordedPlayerAnimation.itemUse(this);
+        state.useItemRemainingTicks = recordedUse == null ? this.getUseItemRemainingTicks() : recordedUse.remaining();
         state.handRenderSelection = evaluateWhichHandsToRender(this);
         state.mainHandItem = this.mainHandItem;
         state.offHandItem = this.offHandItem;

@@ -86,13 +86,14 @@ public class CameraStateHandler {
         if (floor != null && floor.sampleTime() == sampleTime) return floor.atTime(sampleTime, partialTick);
         if (floor == null || ceil == null) {
             var endpoint = floor == null ? ceil : floor;
-            return Math.abs(sampleTime - endpoint.sampleTime()) <= 1.0 ? endpoint.atTime(sampleTime, partialTick) : null;
+            return endpoint.atTime(sampleTime, partialTick);
         }
         logSelectedSampleTiming(sampleTime, floor, ceil);
-        if (ceil.sampleTime() - floor.sampleTime() > 2.0) {
-            return sampleTime - floor.sampleTime() <= 1.0 ? floor.atTime(sampleTime, partialTick) : null;
-        }
-        if (!sameCameraSegment(floor, ceil)) return floor.atTime(sampleTime, partialTick);
+        boolean continuous = sameCameraSegment(floor, ceil);
+        // Shader-heavy recordings can have several ticks between rendered camera samples.
+        // Preserve a continuous view across those gaps so export never falls back to
+        // the editor's camera inside the avatar.
+        if (!continuous || ceil.sampleTime() - floor.sampleTime() > 6.0) return floor.atTime(sampleTime, partialTick);
 
         float amount = (float) ((sampleTime - floor.sampleTime()) / (ceil.sampleTime() - floor.sampleTime()));
         var modeSample = floor;
@@ -131,16 +132,31 @@ public class CameraStateHandler {
             entityYaw,
             entityPitch,
             entityHeadYaw,
-            entityBodyYaw
+            entityBodyYaw,
+            interpolateRenderedView(floor.renderedView(), ceil.renderedView(), amount)
         );
     }
 
+    private static FlashbackCameraState.@Nullable RenderedView interpolateRenderedView(
+        FlashbackCameraState.@Nullable RenderedView a, FlashbackCameraState.@Nullable RenderedView b, float amount
+    ) {
+        if (a == null || b == null) return a;
+        return new FlashbackCameraState.RenderedView(Mth.rotLerp(amount, a.yaw(), b.yaw()),
+            Mth.lerp(amount, a.pitch(), b.pitch()), Mth.lerp(amount, a.hudFov(), b.hudFov()),
+            Mth.lerp(amount, a.bob(), b.bob()), Mth.lerp(amount, a.walkDistance(), b.walkDistance()),
+            a.firstPerson(), a.bobView(), a.hideHud(), a.hideHand(),
+            Mth.lerp(amount, a.letterbox(), b.letterbox()), a.cinematicTake(),
+            a.presentation() == null ? null : a.presentation().interpolate(b.presentation(), amount));
+    }
 
     private static boolean sameCameraSegment(FlashbackCameraState.Sample left, FlashbackCameraState.Sample right) {
         double dx = left.x() - right.x();
         double dy = left.y() - right.y();
         double dz = left.z() - right.z();
-        return Objects.equals(left.cameraEntityUuid(), right.cameraEntityUuid())
+        var a = left.renderedView();
+        var b = right.renderedView();
+        return (a == null || b == null || a.cinematicTake() == b.cinematicTake() && a.firstPerson() == b.firstPerson())
+            && Objects.equals(left.cameraEntityUuid(), right.cameraEntityUuid())
             && left.cameraType() == right.cameraType() && left.detached() == right.detached()
             && left.compatibilityFlags() == right.compatibilityFlags()
             && dx * dx + dy * dy + dz * dz < 256.0;
@@ -154,6 +170,9 @@ public class CameraStateHandler {
 
         Minecraft minecraft = Minecraft.getInstance();
         CameraType cameraType = values[sample.cameraType()];
+        if (cameraType.isFirstPerson() && sample.detached()) {
+            cameraType = CameraType.THIRD_PERSON_BACK;
+        }
         if (minecraft.options.getCameraType() != cameraType) {
             minecraft.options.setCameraType(cameraType);
         }
@@ -265,7 +284,7 @@ public class CameraStateHandler {
                                                           CameraType cameraType, boolean detached,
                                                           @Nullable Entity cameraEntity,
                                                           double x, double y, double z,
-                                                          Quaternionfc rotation, float fov) {
+                                                          Quaternionfc rotation, float fov, FlashbackCameraState.@Nullable RenderedView view) {
         boolean hasEntityPose = cameraEntity != null;
         double entityX = hasEntityPose ? Mth.lerp(partialTick, cameraEntity.xo, cameraEntity.getX()) : 0.0;
         double entityY = hasEntityPose ? Mth.lerp(partialTick, cameraEntity.yo, cameraEntity.getY()) : 0.0;
@@ -301,7 +320,8 @@ public class CameraStateHandler {
             entityYaw,
             entityPitch,
             entityHeadYaw,
-            entityBodyYaw
+            entityBodyYaw,
+            view
         );
     }
 

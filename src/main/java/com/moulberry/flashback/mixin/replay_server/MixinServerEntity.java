@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.moulberry.flashback.Flashback;
+import com.moulberry.flashback.playback.ReplayPlayer;
 import com.moulberry.flashback.playback.ReplayServer;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -14,6 +15,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.UpdateInterval;
+import net.minecraft.world.entity.player.Player;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -64,6 +66,10 @@ public class MixinServerEntity {
 
             for (ClientboundSetEntityDataPacket setEntityDataPacket : delayed) {
                 consumer.accept(setEntityDataPacket);
+            }
+            if (serverPlayer instanceof ReplayPlayer viewer && this.entity instanceof Player) {
+                // Send the full inventory again after the client starts tracking the player.
+                viewer.lastFirstPersonDataUUID = null;
             }
         } else {
             original.call(instance, serverPlayer, consumer);

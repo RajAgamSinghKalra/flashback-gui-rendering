@@ -43,6 +43,7 @@ public class FlashbackAudioManager {
         for (FlashbackAudioBuffer audioBuffer : audioBufferCache.asMap().values()) {
             audioBuffer.invalidate(true);
         }
+        RecordedCinematicMusic.invalidate();
     }
 
     private static class PlayingAudioInstance {
@@ -51,6 +52,7 @@ public class FlashbackAudioManager {
         private int startTick;
         private float seconds;
         private float speed = 1.0f;
+        private float gain = 1.0f;
         private boolean claimed = false;
 
         public PlayingAudioInstance(FlashbackAudioBuffer audioBuffer) {
@@ -74,15 +76,26 @@ public class FlashbackAudioManager {
         }
         handling = false;
 
-        for (PlayingAudioInstance instance : instances) {
-            if (!instance.claimed) {
-                instance.channelHandle.execute(Channel::stop);
+        instances.removeIf(instance -> {
+            if (instance.claimed) {
+                instance.claimed = false;
+                return false;
             }
-            instance.claimed = false;
-        }
+            if (instance.channelHandle != null) instance.channelHandle.execute(Channel::stop);
+            return true;
+        });
     }
 
     public static void playAt(SoundEngine soundEngine, FlashbackAudioBuffer audioBuffer, int startTick, float seconds, float speed) {
+        playAt(soundEngine, audioBuffer, startTick, seconds, speed, 1.0f, false);
+    }
+
+    public static void playAt(SoundEngine soundEngine, FlashbackAudioBuffer audioBuffer, int startTick, float seconds, float speed, float gain) {
+        playAt(soundEngine, audioBuffer, startTick, seconds, speed, gain, true);
+    }
+
+    private static void playAt(SoundEngine soundEngine, FlashbackAudioBuffer audioBuffer, int startTick, float seconds,
+                               float speed, float gain, boolean centered) {
         if (!handling) {
             return;
         }
@@ -95,9 +108,11 @@ public class FlashbackAudioManager {
 
         float clampedSpeed = Math.max(0.1f, Math.min(10f, speed));
         boolean updateSpeed = instance.speed != clampedSpeed;
+        boolean updateGain = instance.gain != gain;
         instance.startTick = startTick;
         instance.seconds = seconds;
         instance.speed = clampedSpeed;
+        instance.gain = gain;
         instance.claimed = true;
 
         if (instance.channelHandle == null || instance.channelHandle.isStopped()) {
@@ -110,12 +125,12 @@ public class FlashbackAudioManager {
             }
             instance.channelHandle.execute(channel -> {
                 channel.setPitch(clampedSpeed);
-                channel.setVolume(1.0f);
+                channel.setVolume(gain);
                 channel.disableAttenuation();
 
                 channel.setLooping(false);
                 channel.setSelfPosition(Vec3.ZERO);
-                channel.setRelative(false);
+                channel.setRelative(centered);
 
                 AL10.alGetError(); // Discard error
                 channel.attachStaticBuffer(audioBuffer.soundBuffer());
@@ -140,6 +155,9 @@ public class FlashbackAudioManager {
 
                 if (updateSpeed) {
                     channel.setPitch(clampedSpeed);
+                }
+                if (updateGain) {
+                    channel.setVolume(gain);
                 }
 
                 float secOffset = AL10.alGetSourcef(channel.source, AL11.AL_SEC_OFFSET);
@@ -188,7 +206,7 @@ public class FlashbackAudioManager {
         }
 
         for (PlayingAudioInstance instance : instances) {
-            instance.channelHandle.execute(Channel::stop);
+            if (instance.channelHandle != null) instance.channelHandle.execute(Channel::stop);
         }
         instances.clear();
     }
@@ -199,7 +217,7 @@ public class FlashbackAudioManager {
         }
 
         for (PlayingAudioInstance instance : instances) {
-            instance.channelHandle.execute(Channel::pause);
+            if (instance.channelHandle != null) instance.channelHandle.execute(Channel::pause);
         }
     }
 

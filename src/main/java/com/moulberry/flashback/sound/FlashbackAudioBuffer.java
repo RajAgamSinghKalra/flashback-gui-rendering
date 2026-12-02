@@ -124,8 +124,17 @@ public class FlashbackAudioBuffer {
 
     @Nullable
     static FlashbackAudioBuffer load(Path path) {
-        FFmpegAudioReader.RawAudioData rawData = readRaw(path);
+        return fromRaw(readRaw(path));
+    }
 
+    @Nullable
+    static FlashbackAudioBuffer load(InputStream stream) throws IOException {
+        try (InputStream buffered = new BufferedInputStream(stream)) {
+            return fromRaw(FFmpegAudioReader.read(buffered));
+        }
+    }
+
+    private static @Nullable FlashbackAudioBuffer fromRaw(FFmpegAudioReader.RawAudioData rawData) {
         if (rawData == null) {
             return null;
         }

@@ -1,6 +1,6 @@
 package com.moulberry.flashback;
 
-import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.util.Util;
 import org.apache.commons.io.FileUtils;
 
 import java.io.IOException;
@@ -29,17 +29,22 @@ public class TempFolderProvider {
     }
 
     public static Path getTypedTempFolder(TempFolderType type) {
-        return getSharedTempFolder().resolve(type.id);
+        Path localFolder = getSharedTempFolder().resolve(type.id);
+        if (type == TempFolderType.SERVER && Util.getPlatform() == Util.OS.WINDOWS) {
+            Path systemTemp = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize();
+            String profileId = Integer.toHexString(Flashback.getDataDirectory().toAbsolutePath().normalize().hashCode());
+            Path shortFolder = systemTemp.resolve("flashback-" + profileId).resolve(type.id);
+            // Native libraries such as RocksDB can still have a 260-character path limit.
+            if (Files.isWritable(systemTemp) && shortFolder.toString().length() < localFolder.toAbsolutePath().toString().length()) {
+                return shortFolder;
+            }
+        }
+        return localFolder;
     }
 
     public static void tryDeleteStaleFolders(TempFolderType type) {
-        Path tempFolder = getSharedTempFolder();
-
-        if (!Files.exists(tempFolder)) {
-            return;
-        }
-
-        Path typedTempFolder = tempFolder.resolve(type.id);
+        Path typedTempFolder = getTypedTempFolder(type);
+        Path tempFolder = typedTempFolder.getParent();
         if (!Files.exists(typedTempFolder)) {
             return;
         }
@@ -109,9 +114,7 @@ public class TempFolderProvider {
     }
 
     private static Path getTempPath(TempFolderType type, UUID uuid) {
-        return getSharedTempFolder()
-                .resolve(type.id)
-                .resolve(uuid.toString());
+        return getTypedTempFolder(type).resolve(uuid.toString());
     }
 
     public static void deleteTemp(TempFolderType type, UUID uuid) {
