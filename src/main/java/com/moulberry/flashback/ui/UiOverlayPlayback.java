@@ -86,7 +86,7 @@ public class UiOverlayPlayback implements AutoCloseable {
     public boolean hasVisibleRecordedScreenOverlay(double replayTick) {
         UiOverlayManifest.Sample sample = this.sampleAt(replayTick);
         return sample != null && sample.interactive &&
-            (hasLayer(sample.beforeBlur) || hasLayer(sample.afterBlur) || sample.blur);
+            (hasLayer(sample.beforeBlur) || hasLayer(sample.afterBlur) || sample.effectiveBlurRadius() > 0);
     }
 
     public boolean includesRecordedHud(double replayTick) {
@@ -104,7 +104,8 @@ public class UiOverlayPlayback implements AutoCloseable {
         UiOverlayManifest.Sample sample = this.sampleAt(replayTick);
         CursorState cursor = this.cursorStateAt(replayTick, sample);
         if (cursor != null && "none".equals(cursor.cursorType)) cursor = null;
-        if (cursor == null && (sample == null || !hasLayer(sample.beforeBlur) && !hasLayer(sample.afterBlur))) return null;
+        if (cursor == null && (sample == null || sample.effectiveBlurRadius() == 0
+            && !hasLayer(sample.beforeBlur) && !hasLayer(sample.afterBlur))) return null;
         return new PreviewFrame(sample, cursor);
     }
 
@@ -113,11 +114,23 @@ public class UiOverlayPlayback implements AutoCloseable {
         this.drawCursor(target, frame.cursor);
     }
 
+    void compositePreviewBeforeBlur(NativeImage target, PreviewFrame frame) {
+        this.compositeLayer(target, frame.sample, frame.sample.beforeBlur);
+    }
+
+    void compositePreviewAfterBlur(NativeImage target, PreviewFrame frame) {
+        this.compositeLayer(target, frame.sample, frame.sample.afterBlur);
+        this.drawCursor(target, frame.cursor);
+    }
+
     private void compositeLayers(NativeImage target, @Nullable UiOverlayManifest.Sample sample, boolean blurTarget) {
         if (sample == null) return;
         this.compositeLayer(target, sample, sample.beforeBlur);
-        if (blurTarget && sample.blur) {
-            applyRecordedBlurStep(target);
+        int radius = sample.effectiveBlurRadius();
+        if (blurTarget && radius > 0) {
+            int scaledRadius = sample.blurRadius < 0 ? radius : Math.clamp(
+                Math.round(radius * target.getHeight() / (float) Math.max(1, sample.sourceHeight)), 1, 64);
+            applyRecordedBlur(target, scaledRadius, sample.blurRadius < 0 ? 1 : 3);
         }
         this.compositeLayer(target, sample, sample.afterBlur);
     }
@@ -449,55 +462,54 @@ public class UiOverlayPlayback implements AutoCloseable {
         }
     }
 
-    private static void applyRecordedBlurStep(NativeImage target) {
+    private static void applyRecordedBlur(NativeImage target, int radius, int passes) {
         int width = target.getWidth();
         int height = target.getHeight();
-        int[] source = target.getPixels();
-        int[] horizontal = new int[source.length];
-        int radius = 2;
-
-        for (int y = 0; y < height; y++) {
-            int row = y * width;
-            for (int x = 0; x < width; x++) {
-                int count = 0;
-                int a = 0;
-                int r = 0;
-                int g = 0;
-                int b = 0;
-
-                for (int xx = Math.max(0, x - radius); xx <= Math.min(width - 1, x + radius); xx++) {
-                    int pixel = source[row + xx];
-                    a += (pixel >>> 24) & 0xFF;
-                    r += (pixel >>> 16) & 0xFF;
-                    g += (pixel >>> 8) & 0xFF;
-                    b += pixel & 0xFF;
-                    count += 1;
-                }
-
-                horizontal[row + x] = ((a / count) << 24) | ((r / count) << 16) | ((g / count) << 8) | (b / count);
-            }
+        int[] pixels = target.getPixels();
+        int[] scratch = new int[pixels.length];
+        for (int pass = 0; pass < passes; pass++) {
+            blurLines(pixels, scratch, width, height, 1, width, radius);
+            blurLines(scratch, pixels, height, width, width, 1, radius);
         }
-
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
-                int count = 0;
-                int a = 0;
-                int r = 0;
-                int g = 0;
-                int b = 0;
-
-                for (int yy = Math.max(0, y - radius); yy <= Math.min(height - 1, y + radius); yy++) {
-                    int pixel = horizontal[yy * width + x];
-                    a += (pixel >>> 24) & 0xFF;
-                    r += (pixel >>> 16) & 0xFF;
-                    g += (pixel >>> 8) & 0xFF;
-                    b += pixel & 0xFF;
-                    count += 1;
-                }
-
-                target.setPixel(x, y, ((a / count) << 24) | ((r / count) << 16) | ((g / count) << 8) | (b / count));
+                target.setPixel(x, y, pixels[y * width + x]);
             }
         }
+    }
+
+    private static void blurLines(int[] source, int[] output, int length, int lines, int step, int lineStep, int radius) {
+        for (int line = 0; line < lines; line++) {
+            int start = line * lineStep;
+            // Each channel occupies a 16-bit lane so kernel sums do not carry into other channels.
+            long sum = 0;
+            int count = Math.min(radius + 1, length);
+            for (int i = 0; i < count; i++) {
+                sum += blurChannels(source[start + i * step]);
+            }
+            for (int i = 0; i < length; i++) {
+                int a = (int) (sum >>> 48) / count;
+                int r = ((int) (sum >>> 32) & 65535) / count;
+                int g = ((int) (sum >>> 16) & 65535) / count;
+                int b = ((int) sum & 65535) / count;
+                output[start + i * step] = a << 24 | r << 16 | g << 8 | b;
+                int remove = i - radius;
+                int add = i + radius + 1;
+                if (remove >= 0) {
+                    sum -= blurChannels(source[start + remove * step]);
+                    count--;
+                }
+                if (add < length) {
+                    sum += blurChannels(source[start + add * step]);
+                    count++;
+                }
+            }
+        }
+    }
+
+    private static long blurChannels(int argb) {
+        return (argb >>> 24) * (1L << 48) | ((argb >>> 16) & 255) * (1L << 32) |
+            ((argb >>> 8) & 255) * (1L << 16) | (argb & 255);
     }
 
     private static int blend(int dst, int src) {

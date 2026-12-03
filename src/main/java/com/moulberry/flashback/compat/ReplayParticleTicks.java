@@ -19,16 +19,18 @@ public final class ReplayParticleTicks {
 
     public static void tick(Minecraft client) {
         var async = ASYNC_PARTICLES;
-        if (async == null) {
-            client.tick();
-            return;
-        }
         boolean previous = steppingReplay;
         steppingReplay = true;
         try {
+            if (async == null) {
+                client.tick();
+                if (allowAsyncTick(client)) ReplayMenuCompatibility.updateTrailHistory(false);
+                return;
+            }
             invoke(async.preTick, async.ticker, true);
             try {
                 client.tick();
+                if (allowAsyncTick(client)) ReplayMenuCompatibility.updateTrailHistory(false);
             } finally {
                 invoke(async.postTick, async.ticker);
             }
@@ -57,6 +59,9 @@ public final class ReplayParticleTicks {
         await();
         client.particleEngine.clearParticles();
         ReplayEnvironment.clearParticleCaches();
+        ReplayPhysics.clear(client);
+        ReplayMenuCompatibility.clearTransientEffects();
+        ReplayMenuCompatibility.updateTrailHistory(true);
     }
 
     private static @Nullable AsyncParticles loadAsyncParticles() {

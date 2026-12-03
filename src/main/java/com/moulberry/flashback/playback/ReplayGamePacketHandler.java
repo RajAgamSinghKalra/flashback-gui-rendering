@@ -85,6 +85,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 
 public class ReplayGamePacketHandler implements ClientGamePacketListener {
+    private static final boolean CHUNK_STORED_LIGHT = FabricLoader.getInstance().isModLoaded("scalablelux")
+        || FabricLoader.getInstance().isModLoaded("starlight");
 
     private final BlockState FALLBACK_BLOCK_STATE = Blocks.VOID_AIR.defaultBlockState();
     private final ReplayServer replayServer;
@@ -407,6 +409,7 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
     public void handleBlockUpdate(ClientboundBlockUpdatePacket clientboundBlockUpdatePacket) {
         BlockState blockState = clientboundBlockUpdatePacket.getBlockState();
         this.setBlockState(this.level(), clientboundBlockUpdatePacket.getPos(), blockState);
+        this.replayServer.sendBlockAnimationTime(false);
         forward(clientboundBlockUpdatePacket);
     }
 
@@ -447,6 +450,7 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
         clientboundSectionBlocksUpdatePacket.runUpdates((blockPos, blockState) -> {
             this.setBlockState(level, blockPos, blockState);
         });
+        this.replayServer.sendBlockAnimationTime(false);
         forward(clientboundSectionBlocksUpdatePacket);
     }
 
@@ -633,19 +637,8 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
         chunk.replaceWithPacketData(x, z, chunkData);
 
         var lightData = levelChunkWithLightPacket.lightData();
-        if (FabricLoader.getInstance().isModLoaded("starlight")) {
-            chunk.setLightCorrect(false);
-            try {
-                var blockNibbles = StarLightEngine.getFilledEmptyLight(this.level());
-                var skyNibbles = StarLightEngine.getFilledEmptyLight(this.level());
-                extractStarlightData(levelLightEngine, lightData.blockYMask(), lightData.emptyBlockYMask(), lightData.blockUpdates().iterator(), blockNibbles);
-                extractStarlightData(levelLightEngine, lightData.skyYMask(), lightData.emptySkyYMask(), lightData.skyUpdates().iterator(), skyNibbles);
-                ((ExtendedChunk)chunk).setBlockNibbles(blockNibbles);
-                ((ExtendedChunk)chunk).setSkyNibbles(skyNibbles);
-            } catch (Exception e) {
-                Flashback.LOGGER.error("Error while setting starlight light data", e);
-            }
-            chunk.setLightCorrect(true);
+        if (CHUNK_STORED_LIGHT) {
+            this.applyChunkStoredLight(chunk, lightData, true);
         } else {
             this.applyLightData(levelLightEngine, x, z, lightData);
         }
@@ -661,8 +654,21 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
         chunk.markUnsaved();
     }
 
-    private static void extractStarlightData(LevelLightEngine levelLightEngine, BitSet yMask, BitSet emptyYMask, Iterator<byte[]> iterator, SWMRNibbleArray[] nibbles) {
-        for (int index = 0; index < levelLightEngine.getLightSectionCount(); index++) {
+    private void applyChunkStoredLight(LevelChunk chunk, ClientboundLightUpdatePacketData lightData, boolean fullChunk) {
+        // ScalableLux and Starlight store the light with the chunk. Their server light engine
+        // ignores vanilla's queueSectionData. Keep unmentioned sections on incremental updates.
+        ExtendedChunk extended = (ExtendedChunk) chunk;
+        var block = fullChunk ? StarLightEngine.getFilledEmptyLight(this.level()) : extended.getBlockNibbles().clone();
+        var sky = fullChunk ? StarLightEngine.getFilledEmptyLight(this.level()) : extended.getSkyNibbles().clone();
+        readChunkStoredLight(lightData.blockYMask(), lightData.emptyBlockYMask(), lightData.blockUpdates().iterator(), block);
+        readChunkStoredLight(lightData.skyYMask(), lightData.emptySkyYMask(), lightData.skyUpdates().iterator(), sky);
+        extended.setBlockNibbles(block);
+        extended.setSkyNibbles(sky);
+        chunk.setLightCorrect(true);
+    }
+
+    private static void readChunkStoredLight(BitSet yMask, BitSet emptyYMask, Iterator<byte[]> iterator, SWMRNibbleArray[] nibbles) {
+        for (int index = 0; index < nibbles.length; index++) {
             boolean hasData = yMask.get(index);
             boolean isEmpty = emptyYMask.get(index);
             if (hasData || isEmpty) {
@@ -1566,7 +1572,17 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
         LevelChunk chunk = this.level().getChunk(x, z);
 
         var lightData = clientboundLightUpdatePacket.lightData();
-        this.applyLightData(levelLightEngine, x, z, lightData);
+        if (CHUNK_STORED_LIGHT) {
+            this.applyChunkStoredLight(chunk, lightData, false);
+            ChunkPos pos = chunk.getPos();
+            for (ServerPlayer viewer : this.replayServer.getReplayViewers()) {
+                if (viewer.getChunkTrackingView().contains(pos)) {
+                    viewer.connection.send(clientboundLightUpdatePacket);
+                }
+            }
+        } else {
+            this.applyLightData(levelLightEngine, x, z, lightData);
+        }
 
         chunk.markUnsaved();
     }

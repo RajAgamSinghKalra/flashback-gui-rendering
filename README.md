@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.16**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.23**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Download the Minecraft 26.3 prerelease](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.16-mc26.3)
+[Download the 0.43.6+gui.23 prerelease for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.23-mc26.3)
 
-The latest build adds compatibility for camera and interface mods, maps and distant players, and environmental effects. New recordings can capture local particle spawns, waterfall spray, cascade foam, and water splashes. Physics Mod Pro regenerates boat wakes from replayed movement.
+The compatibility work covers camera and interface mods, maps and distant players, environmental effects, audio, and rendering. The 0.43.6+gui.23 development build adds recorded blur transitions, replay-aware Perception effects, and export handling for Dynamic FPS and FancyMenu. Earlier builds also capture Physics Mod Pro block debris and dropped-item rotation and replay water effects.
 
 ## Important distribution notice
 
@@ -53,7 +53,7 @@ The table describes what each integration does and what was tested. Install the 
 | AsyncParticles, Particle Core | Flashback's export and seek ticks run the optional AsyncParticles lifecycle and wait for particle simulation before drawing. Paused previews hold the current particle ages. Particle Core continues to run through its own hooks in the native engine. | Tested with both mods installed and with Particle Core running on its own, using the profile's particle settings. |
 | Particle Interactions, Particular Reforged, and other registered particles | Records local block-crack events and registered particle spawns, including client-only spawns. Replays waterfall spray, cascades, and splashes through their original factories. Preserves size and motion adjustments Particular applies to cascade foam after creation. | Tested spray, 3D splashes, and foam with shaders off and with Iris/iterationRP. The cascade foam matched its recorded size. Random variation inside a factory can still differ. |
 | Animated block textures | New recordings store the starting phase of the block texture atlas. Flowing water, lava, and animated block textures follow the replay timeline during seeking and export. | Older recordings use the usual texture animation clock. The active resource packs and shader supply the textures and any separately simulated water. |
-| Physics Mod Pro 189b | Physics Mod uses Flashback's replay clock and recorded boat movement to regenerate its own wake. Its registered ocean splash particles use the replay particle track. | Wake generation and ocean splash particles were verified with shaders off and with Iris/iterationRP. The physics simulation can generate a different wave shape. |
+| Physics Mod Pro 189b | Flashback records local block destruction and dropped-item rotation, and advances the native ocean, cloth and debris simulations during replay and export. Registered splashes use the replay particle track and recorded boat movement regenerates wakes. | Procedural simulations can produce different wave shapes and debris trajectories. |
 | Particle Rain, Falling Leaves | Stores the Particle Rain wet-weather timer, the Falling Leaves wind vector, and native local leaf emissions with their block state and position. Seeking discards stale particle, rain-height and wind caches before recently recorded events are applied. | Use the original particle-mod configurations for matching effects. |
 | CoolRain | Records local weather sounds with their sound-event ID, position, volume, pitch and random seed. Export uses those events with the original sound assets. | Enable **Record Audio** for the soundtrack. |
 | AmbientEnvironment | Playback uses the installed mod's position-dependent grass and water color resolvers. | Runtime uses the active biome data and packs. |
@@ -82,15 +82,69 @@ For Group 7, make a new recording to capture map geometry and distant-player rep
 
 Make a new recording for local particle spawns, glass changes, crack effects, Falling Leaves emissions and wind, CoolRain sounds, and the block texture animation phase. Keep the relevant mods installed when exporting. You can switch shaders after recording and export the replay with the new shader. Effects generated entirely by a shader or mod renderer depend on that shader or mod's simulation.
 
+### Sound and voice in the 0.43.6+gui.17 development build
+
+| Mod | Replay behavior |
+| --- | --- |
+| AmbientSounds | Records the active ambience, chosen audio files, and gain and pitch changes. Seeking restores the active ambience. A resumed track can restart its audio file. |
+| Drip Sounds, Presence Footsteps, Sounds | Records client-side effects when they reach the sound engine, including delayed footsteps and configured Sounds effects. Playback uses the recorded sample and position. |
+| Extreme Sound Muffler | The active muffle rules apply once. Minecraft's separate category gain remains adjustable when playing or exporting a replay. |
+| Sound Physics Remastered | Uses native filters for gameplay sounds and keeps the game, voice chat, and export OpenAL contexts separate. |
+| Simple Voice Chat | Records voice when enabled. Preview uses Simple Voice Chat. Export mixes recorded voice on the export timeline and honors the editor's voice mutes. Positional and entity sources use the export camera for spatialization. The voice export mix is dry. |
+
+Make a new recording for the client-side sound track. Turn on **Record Voice Chat** during recording to capture voice, then select **Record Audio** when exporting to include sound.
+
+The isolated sound scene exported at 1080p60 with 48 kHz stereo audio, with shaders off and with Iris/iterationRP. The tests checked the four recorded sound sources, the applied muffler gain, the export device's Sound Physics filters, a synthetic voice signal in the encoded audio, and voice-channel cleanup after seeking. Multiplayer proximity and group voice sessions still need verification.
+
+### Shutdown fix in the 0.43.6+gui.18 development build
+
+Inventory Sorter's background compatibility download has separate five-second connect and read timeouts. Its worker can finish while Minecraft is open, and Minecraft can shut down while a request is pending. The fix targets the installed Inventory Sorter 3.0.1 build for Fabric 26.3.
+
+### Shaders, lighting and sky in the 0.43.6+gui.19 development build
+
+- Open **File → Shader Packs** in the replay editor to select or configure an Iris shader. New replays list the shader active at the start of recording. Export uses the shader currently selected in Iris. For AVPBR Retextured with Euphoria, set **RP Support → labPBR** in the generated shader.
+- ScalableLux restores recorded block light and skylight for full chunks and incremental light packets. The fix also applies when opening older replays that contain those packets.
+- Skyboxify updates biome and height fades from the replay camera during preview and export. A seek recomputes the fade at the new camera location. Shader-side animation, exposure, and temporal history still follow Iris and the chosen shader.
+- The custom sky pass releases Iris's old uniform listeners before the sun and moon passes. First-person replay hands use their avatar renderer directly when EntityCulling supplies a world culling placeholder during a seek.
+
+### World rendering and distant terrain in the 0.43.6+gui.20 development build
+
+- Sodium and Voxy use their native flawless-frame export integration. New recordings save Voxy's world ID so a moved local save can reuse its matching cache. Keep the Voxy cache with the world if moving it between profiles.
+- The recorded avatar uses its current render state when EntityCulling returns a placeholder after a jump. Terrain still occludes the player normally.
+- Fancy World Animations uses the replay clock in preview and export. Checkpoints remove old animation meshes, and recorded block updates retain their original tick. The Sodium terrain hook uses FWA's own invisible model when FWA draws an animated block separately.
+- Sodium Extra, More Culling, Optimized Block Entities, ImmediatelyFast, and Grassrise keep using their native render hooks.
+
+### Grassrise in the 0.43.6+gui.21 development build
+
+Flashback supplies the Grassrise blade sprite bounds to compatible shaderpacks through Iris. The local Solas and iterationRP edits use those bounds to exclude only blade geometry from the shadow and voxel passes. Grassrise's native lighting and shadow hooks for Complementary use a separate local Grassrise 2.0.0 build verified with Iris 1.11.7 and Sodium 0.9.2 on Minecraft 26.3. The local Grassrise and shaderpack edits are supplied separately from the Flashback JAR.
+
+### Physics Mod Pro in the 0.43.6+gui.22 development build
+
+Physics Mod uses replay time during playback and the export's client simulation time for frame-by-frame updates. Seeking clears transient physics state. An export warms the native simulator for up to two seconds of recorded gameplay before drawing its first frame.
+
+New recordings retain the original block state for local break effects and sample dropped-item rotation so repeated preview draws and different export frame rates do not accumulate extra rotation. The replay can still use the existing particle track without Physics Mod installed. Native effects use the Physics Mod settings active during playback.
+
+### Menus and background behavior in the 0.43.6+gui.23 development build
+
+- Flashback records the blur radius and the GUI layers on either side of the blur pass. Blur+ transitions are composited over the newly rendered scene during export. Shader-free preview also uses the recorded radius.
+- Dynamic FPS uses its focused profile during export and reevaluates the real window state when the job ends, including when an export fails. This protects export graphics and audio from background settings.
+- FancyMenu keeps its normal menus. Replay frames are excluded from its Seamless World Loading screenshot cache.
+- Perception and ShatterLib effects follow replay tick and seek boundaries. Native projectile trails rebuild from replayed entity motion, and the recorded camera track preserves the original shake in the recorded view.
+
 ## How to use
 
 1. Record a **new** replay while opening the interfaces you want to show.
-2. Open the replay. Choose shaders in Iris and resource packs under **File → Select Resource Packs**, applying the reload before export.
+2. Open the replay. Choose shaders and resource packs from the **File** menu and apply the changes before export.
 3. Select **File → Export Video**. Use **Perspective**, set the resolution and frame rate you want, and leave **No GUI unchecked** to include the recorded interfaces. Check it to omit the GUI.
 4. Review the resulting video, particularly interface transitions, camera movement and modded animations. Export happens offline: a 60 FPS file does not imply the game rendered at 60 FPS during recording.
 
 ## Tested and known limitations
 
+- The released **0.43.6+gui.23** JAR passed isolated 1080p60 exports with shaders off and with Iris and custom iterationRP. Tests covered blur fades, paused Perception effects, projectile trails, rewind cleanup, FancyMenu screenshot isolation, and Dynamic FPS switching into and out of its focused state. Recorded blur previews in the shader-free editor and appears in exports with either shader setting.
+- The Physics Mod Pro v189b regression also passed on the released JAR with Iris and custom iterationRP. The exports reproduced boat wakes, water particles, debris, cloth and vines. A clip starting mid-action contained warmed-up debris and the recorded item rotation on its first frame. The earlier **0.43.6+gui.22** build passed its shader-free physics and sound and voice fixtures.
+- Capes, leashes and fishing lines still need individual visual checks. The simulator regenerates wave shapes and debris trajectories from replayed events.
+- Group 11's terrain fixture passed five seeks and 1080p60 exports with shaders off and custom iterationRP. It checked FWA opening and closing ticks, rewind cleanup, Sodium's animated mesh replacement, native Sodium and Voxy flawless frames, and a Voxy cache copied to a new save location.
+- Group 10 passed five seeks and a 567-frame 1080p60 export with each of the installed iterationRP and Euphoria (labPBR) packs. The fixture checked block light, Skyboxify fades, Iris's replay shader screen and AVPBR stone material sprites. A separate test passed with shaders off and ScalableLux absent, and the Group 9 audio fixture also passed with iterationRP on the Group 10 build.
 - In an isolated Fabric 26.3 profile, a new test replay had zero dropped UI encode jobs and no camera-sample gaps over two ticks. A recorded pause menu appeared and disappeared in the exported video.
 - The water-effects recording exported at 1920 × 1080, 60 FPS with shaders off and with Iris/iterationRP. Both videos decoded successfully. Repeated seeks returned the same water texture frame at the same replay tick.
 - Earlier short Iris export tests measured roughly 1.7–1.8 GiB of dedicated GPU memory. Some camera samples were unavailable near the start of those tests. Long exports and exact camera reconstruction with Iris need more verification.

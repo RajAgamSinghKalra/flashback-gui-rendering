@@ -38,7 +38,11 @@ public class FlashbackMeta {
     public LinkedHashMap<String, String> modVersions = null;
     // Ordered client resource packs; absent in recordings made before this field existed.
     public List<String> resourcePacks = null;
+    // Null in old replays, empty if shaders were off when recording began.
+    public @Nullable String irisShaderPack = null;
+    public @Nullable String voxyWorldId = null;
     public Set<Identifier> recordedParticleTypes = Set.of();
+    public int recordedSoundOrigins;
 
     // WaveyCapes wind repeats every 3240 ms. Store only its phase, not a timestamp.
     public @Nullable Integer waveyCapeWindPhase = null;
@@ -79,6 +83,12 @@ public class FlashbackMeta {
             for (String pack : this.resourcePacks) packs.add(pack);
             meta.add("resourcePacks", packs);
         }
+        if (this.irisShaderPack != null) {
+            meta.addProperty("irisShaderPack", this.irisShaderPack);
+        }
+        if (this.voxyWorldId != null) {
+            meta.addProperty("voxyWorldId", this.voxyWorldId);
+        }
 
         if (this.waveyCapeWindPhase != null) {
             meta.addProperty("waveyCapeWindPhase", this.waveyCapeWindPhase);
@@ -90,6 +100,7 @@ public class FlashbackMeta {
         }
         if (itemAtlasStartTick != null) meta.addProperty("itemAtlasStartTick", itemAtlasStartTick);
         if (blockAtlasStartTick != null) meta.addProperty("blockAtlasStartTick", blockAtlasStartTick);
+        if (recordedSoundOrigins != 0) meta.addProperty("recordedSoundOrigins", recordedSoundOrigins);
 
         if (this.totalTicks > 0) {
             meta.addProperty("total_ticks", this.totalTicks);
@@ -195,9 +206,26 @@ public class FlashbackMeta {
             }
             flashbackMeta.resourcePacks = packs;
         }
+        var shaderPack = meta.get("irisShaderPack");
+        if (shaderPack != null && shaderPack.isJsonPrimitive() && shaderPack.getAsJsonPrimitive().isString()) {
+            String name = shaderPack.getAsString();
+            if (name.length() <= 256 && name.codePoints().noneMatch(Character::isISOControl)) {
+                flashbackMeta.irisShaderPack = name;
+            }
+        }
+        var voxyId = meta.get("voxyWorldId");
+        if (voxyId != null && voxyId.isJsonPrimitive() && voxyId.getAsJsonPrimitive().isString()
+                && com.moulberry.flashback.compat.ReplayVoxyStorage.isWorldId(voxyId.getAsString())) {
+            flashbackMeta.voxyWorldId = voxyId.getAsString();
+        }
 
         flashbackMeta.itemAtlasStartTick = readAtlasStartTick(meta, "itemAtlasStartTick");
         flashbackMeta.blockAtlasStartTick = readAtlasStartTick(meta, "blockAtlasStartTick");
+        var soundOrigins = meta.get("recordedSoundOrigins");
+        if (soundOrigins != null && soundOrigins.isJsonPrimitive() && soundOrigins.getAsJsonPrimitive().isNumber()) {
+            flashbackMeta.recordedSoundOrigins = soundOrigins.getAsInt() &
+                ((1 << com.moulberry.flashback.packet.FlashbackSoundscape.Origin.values().length) - 1);
+        }
         if (meta.has("recordedParticleTypes") && meta.get("recordedParticleTypes").isJsonArray()) {
             var types = new LinkedHashSet<Identifier>();
             JsonArray entries = meta.getAsJsonArray("recordedParticleTypes");

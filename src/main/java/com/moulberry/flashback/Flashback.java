@@ -38,10 +38,12 @@ import com.moulberry.flashback.compat.ReplayMapVolumes;
 import com.moulberry.flashback.compat.ReplayHorizon;
 import com.moulberry.flashback.compat.ReplayEnvironment;
 import com.moulberry.flashback.compat.ReplayParticleTicks;
+import com.moulberry.flashback.compat.ReplayPhysics;
 import com.moulberry.flashback.packet.FlashbackEnvironment;
 import com.moulberry.flashback.packet.FlashbackBlockCrack;
 import com.moulberry.flashback.packet.FlashbackLeafSpawn;
 import com.moulberry.flashback.packet.FlashbackParticleBatch;
+import com.moulberry.flashback.packet.FlashbackPhysicsItems;
 import com.moulberry.flashback.visuals.ReplayParticles;
 import com.moulberry.flashback.compat.ReplayFallingLeaves;
 import com.moulberry.flashback.mixin.playback.ClientLevelParticleInvoker;
@@ -370,10 +372,15 @@ public class Flashback implements ModInitializer, ClientModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(FlashbackSetBorderLerpStartTime.TYPE, FlashbackSetBorderLerpStartTime.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FlashbackRawCustomPayload.TYPE, FlashbackRawCustomPayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FlashbackResetWorldOverlays.TYPE, FlashbackResetWorldOverlays.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(com.moulberry.flashback.packet.ReplayBlockAnimationTime.TYPE,
+            com.moulberry.flashback.packet.ReplayBlockAnimationTime.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FlashbackEnvironment.TYPE, FlashbackEnvironment.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FlashbackBlockCrack.TYPE, FlashbackBlockCrack.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FlashbackPhysicsItems.TYPE, FlashbackPhysicsItems.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FlashbackLeafSpawn.TYPE, FlashbackLeafSpawn.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FlashbackParticleBatch.TYPE, FlashbackParticleBatch.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(com.moulberry.flashback.packet.FlashbackSoundscape.TYPE,
+            com.moulberry.flashback.packet.FlashbackSoundscape.STREAM_CODEC);
     }
 
     @Override
@@ -446,6 +453,7 @@ public class Flashback implements ModInitializer, ClientModInitializer {
         ActionRegistry.register(ActionCameraModState.INSTANCE);
         ActionRegistry.register(com.moulberry.flashback.action.ActionPlayerAnimation.INSTANCE);
         ActionRegistry.register(ActionChestLidSnapshot.INSTANCE);
+        ActionRegistry.register(com.moulberry.flashback.action.ActionSoundscape.INSTANCE);
 
         KeyframeRegistry.register(CameraKeyframeType.INSTANCE);
         KeyframeRegistry.register(CameraOrbitKeyframeType.INSTANCE);
@@ -462,6 +470,7 @@ public class Flashback implements ModInitializer, ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(FlashbackForceClientTick.TYPE, (payload, context) -> {
             if (Flashback.isInReplay()) {
                 ReplayParticleTicks.tick(context.client());
+                if (!Flashback.isExporting()) ReplayPhysics.advanceUnrenderedTick(context.client());
             }
         });
 
@@ -558,6 +567,13 @@ public class Flashback implements ModInitializer, ClientModInitializer {
             if (Flashback.isInReplay()) {
                 ReplayMapVolumes.resetPlayback();
                 ReplayHorizon.resetPlayback();
+                com.moulberry.flashback.sound.ReplaySoundscape.rebase(context.client());
+            }
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(com.moulberry.flashback.packet.ReplayBlockAnimationTime.TYPE, (payload, context) -> {
+            if (Flashback.isInReplay() && com.moulberry.flashback.compat.ReplayWorldAnimations.INSTALLED) {
+                com.moulberry.flashback.compat.ReplayWorldAnimations.receive(context.client(), payload);
             }
         });
 
@@ -571,12 +587,26 @@ public class Flashback implements ModInitializer, ClientModInitializer {
             }
         });
 
+        ClientPlayNetworking.registerGlobalReceiver(FlashbackPhysicsItems.TYPE, (payload, context) -> {
+            var level = context.client().level;
+            if (!Flashback.isInReplay() || level == null) return;
+            payload.rotations().forEach((id, rotation) -> {
+                if (level.getEntity(id) instanceof ReplayPhysics.ItemRotation item) {
+                    item.flashback$setPhysicsRotation(rotation);
+                }
+            });
+        });
+
         ClientPlayNetworking.registerGlobalReceiver(FlashbackLeafSpawn.TYPE, (payload, context) -> {
             if (Flashback.isInReplay() && context.client().level != null) ReplayFallingLeaves.replay(payload);
         });
 
         ClientPlayNetworking.registerGlobalReceiver(FlashbackParticleBatch.TYPE, (payload, context) -> {
             if (Flashback.isInReplay()) ReplayParticles.apply(context.client(), payload);
+        });
+
+        ClientPlayNetworking.registerGlobalReceiver(com.moulberry.flashback.packet.FlashbackSoundscape.TYPE, (payload, context) -> {
+            if (Flashback.isInReplay()) com.moulberry.flashback.sound.ReplaySoundscape.accept(context.client(), payload);
         });
 
         ClientPlayNetworking.registerGlobalReceiver(FlashbackRawCustomPayload.TYPE, (payload, context) -> {
@@ -716,6 +746,11 @@ public class Flashback implements ModInitializer, ClientModInitializer {
             }
         });
 
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            com.moulberry.flashback.sound.ReplaySoundscape.rebase(client);
+            if (FabricLoader.getInstance().isModLoaded("voicechat")) SimpleVoiceChatPlayback.cleanUp();
+        });
+
         AtomicReference<String> unsupportedLoader = new AtomicReference<>(findUnsupportedLoaders());
 
         AtomicBoolean synchronizeTickingCanTickClient = new AtomicBoolean(true);
@@ -727,6 +762,7 @@ public class Flashback implements ModInitializer, ClientModInitializer {
             AccurateEntityPositionHandler.tick();
             CameraStateHandler.tick();
             CameraModStateHandler.tick();
+            if (FabricLoader.getInstance().isModLoaded("voicechat")) SimpleVoiceChatPlayback.tick();
 
             // Fix for camera entity sometimes being incorrect when respawning
             Entity camera = Minecraft.getInstance().getCameraEntity();
@@ -1185,7 +1221,12 @@ public class Flashback implements ModInitializer, ClientModInitializer {
     }
 
     public static void updateIsInReplay() {
-        isInReplay = Minecraft.getInstance().getSingleplayerServer() instanceof ReplayServer;
+        var client = Minecraft.getInstance();
+        boolean playback = client.getSingleplayerServer() instanceof ReplayServer;
+        if (playback != isInReplay) {
+            isInReplay = playback;
+            client.execute(com.moulberry.flashback.compat.ReplayMenuCompatibility::clearTransientEffects);
+        }
     }
 
     public static boolean isInReplay() {

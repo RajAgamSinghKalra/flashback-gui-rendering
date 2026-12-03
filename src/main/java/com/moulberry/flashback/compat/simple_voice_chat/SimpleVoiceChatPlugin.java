@@ -2,6 +2,7 @@ package com.moulberry.flashback.compat.simple_voice_chat;
 
 import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.action.ActionRegistry;
+import com.moulberry.flashback.sound.SoundPhysicsContexts;
 import com.moulberry.flashback.state.EditorState;
 import com.moulberry.flashback.state.EditorStateManager;
 import de.maxhenkel.voicechat.api.VoicechatApi;
@@ -12,14 +13,13 @@ import de.maxhenkel.voicechat.api.events.ClientSoundEvent;
 import de.maxhenkel.voicechat.api.events.ClientVoicechatInitializationEvent;
 import de.maxhenkel.voicechat.api.events.EventRegistration;
 import de.maxhenkel.voicechat.api.events.NameTagIconRenderEvent;
-import de.maxhenkel.voicechat.api.internal.events.AlcContextEvent;
 import de.maxhenkel.voicechat.api.internal.events.ForceShowIconsEvent;
+import de.maxhenkel.voicechat.api.events.DestroyOpenALContextEvent;
 import de.maxhenkel.voicechat.api.internal.events.HudIconRenderEvent;
 import de.maxhenkel.voicechat.api.internal.events.NameTagIconRenderEventExtension;
 import de.maxhenkel.voicechat.api.internal.events.StartMicEvent;
 import de.maxhenkel.voicechat.api.internal.events.UpdateCameraPositionEvent;
 import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
 
 public class SimpleVoiceChatPlugin implements VoicechatPlugin {
 
@@ -46,8 +46,8 @@ public class SimpleVoiceChatPlugin implements VoicechatPlugin {
         registration.registerEvent(StartMicEvent.class, this::onStartMic);
         registration.registerEvent(NameTagIconRenderEvent.class, this::onRenderNameTagIcon);
         registration.registerEvent(HudIconRenderEvent.class, this::onRenderHudIcons);
-        registration.registerEvent(AlcContextEvent.class, this::onAlcContext);
         registration.registerEvent(ForceShowIconsEvent.class, this::onForceShowIcons);
+        registration.registerEvent(DestroyOpenALContextEvent.class, event -> SoundPhysicsContexts.forget(event.getContext()));
     }
 
     private void onClientInitialized(ClientVoicechatInitializationEvent event) {
@@ -79,13 +79,6 @@ public class SimpleVoiceChatPlugin implements VoicechatPlugin {
     private void onRenderHudIcons(HudIconRenderEvent event) {
         if (Flashback.isInReplay()) {
             event.cancel();
-        }
-    }
-
-    private void onAlcContext(AlcContextEvent event) {
-        if (Flashback.isExporting() && Flashback.EXPORT_JOB.getSettings().recordAudio()) {
-            long context = Minecraft.getInstance().getSoundManager().soundEngine.library.context;
-            event.setContext(context);
         }
     }
 

@@ -50,9 +50,6 @@ public abstract class MixinLevelExtractor {
     private @Nullable ClientLevel level;
 
     @Shadow
-    protected abstract EntityRenderState extractEntity(Entity entity, float partialTickTime);
-
-    @Shadow
     @Final
     private Minecraft minecraft;
 
@@ -80,21 +77,37 @@ public abstract class MixinLevelExtractor {
             && this.level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4);
     }
 
+    @WrapOperation(method = "extractVisibleEntities", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/renderer/extract/LevelExtractor;extractEntity(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/client/renderer/entity/state/EntityRenderState;"))
+    private EntityRenderState flashback$extractVisibleReplayAvatar(LevelExtractor extractor, Entity entity, float partialTick,
+                                                                    Operation<EntityRenderState> original) {
+        EntityRenderState state = original.call(extractor, entity, partialTick);
+        if (state != null && state.isInvisible && RecordedCameraRenderState.isRecordedAvatar(entity)
+                && (state.entityType == net.minecraft.world.entity.EntityTypes.INTERACTION
+                    || state instanceof AvatarRenderState avatar && avatar.id != entity.getId())) {
+            // EntityCulling's async result can describe the old camera after a
+            // seek. Vanilla depth still handles occlusion of the replay avatar.
+            return this.minecraft.getEntityRenderDispatcher().extractEntity(entity, partialTick);
+        }
+        return state;
+    }
+
     @Inject(method = "extractPlayerState", at = @At("HEAD"), cancellable = true)
     public void extractPlayerState(Camera camera, DeltaTracker deltaTracker, float worldPartialTicks, PlayerRenderState state, CallbackInfo ci) {
         AbstractClientPlayer player = Flashback.getSpectatingPlayer();
-        if (!(player instanceof RemotePlayerExt hands) || this.level == null || camera.isDetached()) {
+        if (!(player instanceof RemotePlayerExt hands) || this.level == null || player.level() != this.level
+                || player.isRemoved() || camera.isDetached()) {
             return;
         }
 
-        ci.cancel();
-
-        state.reset();
-
-        state.hasPlayer = true;
         float playerPartialTick = deltaTracker.getGameTimeDeltaPartialTick(!this.level.tickRateManager().isEntityFrozen(player));
-        EntityRenderState entityRenderState = this.extractEntity(player, playerPartialTick);
+        // Scene culling may replace a remote entity with a nametag-only state
+        // after a seek. The first-person view needs the avatar renderer directly.
+        EntityRenderState entityRenderState = this.minecraft.getEntityRenderDispatcher().extractEntity(player, playerPartialTick);
         if (entityRenderState instanceof AvatarRenderState) {
+            ci.cancel();
+            state.reset();
+            state.hasPlayer = true;
             AvatarRenderState avatarRenderState = (AvatarRenderState)entityRenderState;
             state.avatarRenderState = avatarRenderState;
             hands.flashback$extractFirstPersonHandsAndItems(playerPartialTick, state.firstPersonHandsAndItems);
@@ -131,8 +144,6 @@ public abstract class MixinLevelExtractor {
                 }
 
             }
-        } else {
-            throw new IllegalStateException("Expected an AvatarRenderState for the local player");
         }
     }
 

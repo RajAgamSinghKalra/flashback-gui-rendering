@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.audio.Library;
 import com.moulberry.flashback.Flashback;
+import com.moulberry.flashback.sound.SoundPhysicsContexts;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.openal.ALC10;
 import org.lwjgl.openal.SOFTLoopback;
@@ -22,6 +23,12 @@ public class MixinAudioLibrary {
 
     @Shadow
     public long currentDevice;
+    @Shadow public long context;
+
+    @Inject(method = "cleanup", at = @At("HEAD"))
+    private void flashback$releaseContext(CallbackInfo ci) {
+        SoundPhysicsContexts.forget(this.context);
+    }
 
     @Unique
     private boolean usingLoopbackDevice = false;

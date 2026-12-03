@@ -150,6 +150,7 @@ public class Recorder {
     private int writtenTicks = 0;
     private final FlashbackMeta metadata = new FlashbackMeta();
     private final ParticleCapture particleCapture = new ParticleCapture();
+    private final SoundscapeCapture soundscape = new SoundscapeCapture();
     private boolean hasTakenScreenshot = false;
     private NativeImage finishedScreenshot = null;
 
@@ -221,6 +222,8 @@ public class Recorder {
         this.metadata.namespacesForRegistries = RegistryMetaHelper.calculateNamespacesForRegistries();
         this.metadata.modVersions = ModListHelper.calculateModList();
         this.metadata.resourcePacks = new java.util.ArrayList<>(Minecraft.getInstance().getResourcePackRepository().getSelectedIds());
+        this.metadata.irisShaderPack = com.moulberry.flashback.IrisShaderCompatibility.captureShaderPackName();
+        this.metadata.voxyWorldId = com.moulberry.flashback.compat.ReplayVoxyStorage.captureWorldId(Minecraft.getInstance().level);
         if (FabricLoader.getInstance().isModLoaded("waveycapes")) {
             this.metadata.waveyCapeWindPhase = (int) Math.floorMod(System.currentTimeMillis(), 3240L);
         }
@@ -476,6 +479,11 @@ public class Recorder {
             this.writeCameraState();
             this.writeCameraModState();
             this.writePlayerAnimations();
+            this.writeSoundscape(minecraft.level);
+            var physicsItems = com.moulberry.flashback.compat.ReplayPhysics.captureItems(minecraft.level, false);
+            if (physicsItems != null) {
+                this.asyncReplaySaver.writeGamePackets(this.gamePacketCodec, List.of(new ClientboundCustomPayloadPacket(physicsItems)));
+            }
             var particleBatch = this.particleCapture.drain(minecraft.level);
             if (particleBatch != null) {
                 this.asyncReplaySaver.writeGamePackets(this.gamePacketCodec, List.of(new ClientboundCustomPayloadPacket(particleBatch)));
@@ -522,6 +530,7 @@ public class Recorder {
             this.writeCameraState();
             this.writeCameraModState();
             this.writePlayerAnimations();
+            this.writeSoundscape(minecraft.level);
             wroteNewTick = true;
             this.asyncReplaySaver.submit(writer -> writer.startAndFinishAction(ActionNextTick.INSTANCE));
             this.writtenTicksInChunk += 1;
@@ -556,6 +565,8 @@ public class Recorder {
             this.metadata.chunks.put(chunkName, chunkMeta);
             this.metadata.totalTicks = this.writtenTicks;
             this.metadata.recordedParticleTypes = this.particleCapture.recordedTypes();
+            this.metadata.recordedSoundOrigins = this.soundscape.origins();
+            this.soundscape.beginChunk();
             String metadata = GSON.toJson(this.metadata.toJson());
 
             this.asyncReplaySaver.writeReplayChunk(chunkName, metadata);
@@ -1126,6 +1137,27 @@ public class Recorder {
         runWithClientPacketContext(() -> this.pendingPackets.add(new PacketWithPhase(new ClientboundSoundPacket(holder, soundSource, x, y, z, volume, pitch, seed), ConnectionProtocol.PLAY)));
     }
 
+    public void captureClientSound(net.minecraft.client.resources.sounds.SoundInstance sound) {
+        var level = Minecraft.getInstance().level;
+        if (level != null && !this.isPaused && this.readyToWrite()) this.soundscape.play(level, sound);
+    }
+
+    public void observeAmbience(Iterable<net.minecraft.client.resources.sounds.SoundInstance> sounds) {
+        var level = Minecraft.getInstance().level;
+        if (level != null && !this.isPaused && this.readyToWrite()) this.soundscape.observeAmbience(level, sounds);
+    }
+
+    private void writeSoundscape(ClientLevel level) {
+        var batch = this.soundscape.drain(level);
+        if (batch == null) return;
+        var action = com.moulberry.flashback.action.ActionSoundscape.INSTANCE;
+        this.asyncReplaySaver.submit(writer -> {
+            writer.startAction(action);
+            com.moulberry.flashback.packet.FlashbackSoundscape.STREAM_CODEC.encode(writer.friendlyByteBuf(), batch);
+            writer.finishAction(action);
+        });
+    }
+
     public void writeEntitySound(Holder<SoundEvent> holder, SoundSource soundSource, Entity entity, float volume, float pitch, long seed) {
         if (!this.readyToWrite()) {
             return;
@@ -1490,6 +1522,10 @@ public class Recorder {
         }
 
         writeCustomSnapshot(gamePackets::add);
+        var physicsItems = com.moulberry.flashback.compat.ReplayPhysics.captureItems(level, true);
+        if (physicsItems != null) {
+            gamePackets.add(new ClientboundCustomPayloadPacket(physicsItems));
+        }
 
         this.asyncReplaySaver.writeGamePackets(this.gamePacketCodec, gamePackets);
         this.writeChestLidSnapshot(chunksList);

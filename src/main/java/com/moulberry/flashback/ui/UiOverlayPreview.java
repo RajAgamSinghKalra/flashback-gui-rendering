@@ -17,9 +17,24 @@ public class UiOverlayPreview {
     private static @Nullable ReplayServer activeReplayServer;
     private static @Nullable UiOverlayPlayback playback;
     private static @Nullable DynamicTexture texture;
+    private static @Nullable DynamicTexture beforeBlurTexture;
     private static int textureWidth;
     private static int textureHeight;
     private static @Nullable UiOverlayPlayback.PreviewFrame uploadedFrame;
+    private static boolean uploadedWithBlur;
+
+    public static int blurRadius() {
+        ReplayServer replay = Flashback.getReplayServer();
+        if (replay == null || Flashback.isExporting() || !ReplayUI.isActive() || !canPreviewBlur()) return 0;
+        var playback = getOrCreatePlayback(replay);
+        var frame = playback == null ? null : playback.previewFrame(replay.getPartialReplayTick());
+        return frame == null || frame.sample() == null ? 0 : frame.sample().effectiveBlurRadius();
+    }
+
+    private static boolean canPreviewBlur() {
+        var gui = Minecraft.getInstance().gui;
+        return gui.screen() == null && gui.overlay() == null && !IrisShaderCompatibility.isActive();
+    }
 
     public static void extract(GuiGraphicsExtractor guiGraphics) {
         ReplayServer replayServer = Flashback.getReplayServer();
@@ -54,15 +69,32 @@ public class UiOverlayPreview {
             return;
         }
 
-        if (!frame.equals(uploadedFrame)) {
+        boolean blur = frame.sample() != null && frame.sample().effectiveBlurRadius() > 0 && canPreviewBlur();
+        if (!frame.equals(uploadedFrame) || blur != uploadedWithBlur) {
             NativeImage pixels = texture.getPixels();
             pixels.fillRect(0, 0, width, height, 0x00000000);
-            activePlayback.compositePreview(pixels, frame);
+            if (blur) {
+                if (beforeBlurTexture == null) beforeBlurTexture = new DynamicTexture("flashback UI before blur", width, height, true);
+                NativeImage beforePixels = beforeBlurTexture.getPixels();
+                beforePixels.fillRect(0, 0, width, height, 0x00000000);
+                activePlayback.compositePreviewBeforeBlur(beforePixels, frame);
+                beforeBlurTexture.upload();
+                activePlayback.compositePreviewAfterBlur(pixels, frame);
+            } else {
+                activePlayback.compositePreview(pixels, frame);
+            }
             texture.upload();
             uploadedFrame = frame;
+            uploadedWithBlur = blur;
         }
 
         guiGraphics.nextStratum();
+        if (blur && beforeBlurTexture != null) {
+            guiGraphics.blit(beforeBlurTexture.getTextureView(), beforeBlurTexture.getSampler(), 0, 0,
+                guiGraphics.guiWidth(), guiGraphics.guiHeight(), 0.0f, 1.0f, 0.0f, 1.0f);
+            guiGraphics.nextStratum();
+            guiGraphics.blurBeforeThisStratum();
+        }
         guiGraphics.blit(texture.getTextureView(), texture.getSampler(), 0, 0,
             guiGraphics.guiWidth(), guiGraphics.guiHeight(), 0.0f, 1.0f, 0.0f, 1.0f);
     }
@@ -77,6 +109,7 @@ public class UiOverlayPreview {
             texture.close();
             texture = null;
         }
+        closeBeforeBlurTexture();
         textureWidth = 0;
         textureHeight = 0;
         uploadedFrame = null;
@@ -136,9 +169,17 @@ public class UiOverlayPreview {
         if (texture != null) {
             texture.close();
         }
+        closeBeforeBlurTexture();
         texture = new DynamicTexture("flashback ui overlay preview", width, height, true);
         uploadedFrame = null;
         textureWidth = width;
         textureHeight = height;
+    }
+
+    private static void closeBeforeBlurTexture() {
+        if (beforeBlurTexture != null) {
+            beforeBlurTexture.close();
+            beforeBlurTexture = null;
+        }
     }
 }

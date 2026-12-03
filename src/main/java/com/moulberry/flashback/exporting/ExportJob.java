@@ -17,6 +17,7 @@ import com.moulberry.flashback.*;
 import com.moulberry.flashback.combo_options.ExportProjection;
 import com.moulberry.flashback.combo_options.VideoContainer;
 import com.moulberry.flashback.compat.ReplayParticleTicks;
+import com.moulberry.flashback.compat.ReplayPhysics;
 import com.moulberry.flashback.editor.ui.ReplayUI;
 import com.moulberry.flashback.editor.ui.windows.ExportDoneWindow;
 import com.moulberry.flashback.exporting.taskbar.TaskbarManager;
@@ -26,6 +27,8 @@ import com.moulberry.flashback.keyframe.handler.KeyframeHandler;
 import com.moulberry.flashback.keyframe.handler.MinecraftKeyframeHandler;
 import com.moulberry.flashback.keyframe.handler.TickrateKeyframeCapture;
 import com.moulberry.flashback.sound.FlashbackAudioManager;
+import com.moulberry.flashback.sound.RecordedVoiceMixer;
+import com.moulberry.flashback.sound.ReplaySoundscape;
 import com.moulberry.flashback.sound.RecordedCinematicMusic;
 import com.moulberry.flashback.state.EditorState;
 import com.moulberry.flashback.playback.ReplayServer;
@@ -124,6 +127,8 @@ public class ExportJob {
     private String progressPhase = "Preparing";
 
     private double currentTickDouble = 0.0;
+    private double currentClientTickDouble;
+    private boolean preparingSimulation;
     private int panoramaFace = -1;
 
     public int getPanoramaFace() {
@@ -194,6 +199,14 @@ public class ExportJob {
         return this.currentTickDouble;
     }
 
+    public boolean isPreparingSimulation() {
+        return this.preparingSimulation;
+    }
+
+    public double getCurrentClientTickDouble() {
+        return this.currentClientTickDouble;
+    }
+
     public Random getParticleRandom() {
         return this.particleRandom;
     }
@@ -234,6 +247,10 @@ public class ExportJob {
             }
         }
         Minecraft.getInstance().mouseHandler.releaseMouse();
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("voicechat")) {
+            com.moulberry.flashback.compat.simple_voice_chat.SimpleVoiceChatPlayback.cleanUp();
+        }
+        ReplaySoundscape.stop(Minecraft.getInstance());
         Minecraft.getInstance().getSoundManager().stop();
         Minecraft.getInstance().getSoundManager().tick(true);
 
@@ -256,6 +273,7 @@ public class ExportJob {
         this.extraDummyFrames = this.conservativeShaderExport ? 0 : Flashback.getConfig().exporting.exportRenderDummyFrames;
 
         try {
+            com.moulberry.flashback.compat.ReplayMenuCompatibility.refreshBackgroundMode();
             PixelFormatHelper.validateEncoder(this.settings.encoder());
             Path output = this.settings.output().toAbsolutePath().normalize();
             if (tempFileInfo != null && Files.isDirectory(output)) {
@@ -319,6 +337,7 @@ public class ExportJob {
                 Component.literal("Flashback export failed"), Component.literal(detail));
         } finally {
             this.running = false;
+            com.moulberry.flashback.compat.ReplayMenuCompatibility.refreshBackgroundMode();
             this.panoramaFace = -1;
             CameraStateHandler.setExportCameraKeyframed(false);
             this.shouldChangeFramebufferSize = false;
@@ -340,6 +359,8 @@ public class ExportJob {
             }
 
             FlashbackAudioManager.stopAll();
+            RecordedVoiceMixer.clear();
+            ReplaySoundscape.stop(Minecraft.getInstance());
             Minecraft.getInstance().getSoundManager().stop();
             if (exportFinished) {
                 Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME, 1.0f));
@@ -411,7 +432,12 @@ public class ExportJob {
         Random random = new Random(1000);
         Random mathRandom = this.settings.resetRng() ? Utils.getInternalMathRandom() : null;
 
-        this.setup(replayServer);
+        this.preparingSimulation = true;
+        try {
+            this.setup(replayServer);
+        } finally {
+            this.preparingSimulation = false;
+        }
         this.updateRandoms(random, mathRandom);
         this.uiOverlayPlayback = this.settings.noGui() ? null : UiOverlayPlayback.fromReplay(replayServer);
 
@@ -436,6 +462,7 @@ public class ExportJob {
             TickInfo tickInfo = ticks.get(tickIndex);
             boolean frozen = tickInfo.frozen;
             this.currentTickDouble = tickInfo.serverTick;
+            this.currentClientTickDouble = tickInfo.clientTick;
             int targetServerTick = this.settings.startTick() + (int) currentTickDouble;
 
             float deltaTicksFloat = (float)(tickInfo.clientTick - lastClientTickDouble);
@@ -574,6 +601,7 @@ public class ExportJob {
 
                         audioBuffer = ByteBuffer.allocateDirect(renderSamples * 4 * channels).order(ByteOrder.nativeOrder()).asFloatBuffer();
                         SOFTLoopback.alcRenderSamplesSOFT(device, audioBuffer, renderSamples);
+                        RecordedVoiceMixer.mix(mc, audioBuffer, channels);
                     }
                     saveable.audioBuffer = audioBuffer;
 
@@ -613,6 +641,7 @@ public class ExportJob {
 
                     audioBuffer = ByteBuffer.allocateDirect(renderSamples * 4 * channels).order(ByteOrder.nativeOrder()).asFloatBuffer();
                     SOFTLoopback.alcRenderSamplesSOFT(device, audioBuffer, renderSamples);
+                    RecordedVoiceMixer.mix(mc, audioBuffer, channels);
                 }
                 saveable.audioBuffer = audioBuffer;
 
@@ -730,7 +759,7 @@ public class ExportJob {
 
         replayServer.setDesiredTickRate(20.0f, true);
 
-        if (replayServer.getReplayTick() != this.settings.startTick()) {
+        if (replayServer.getReplayTick() != this.settings.startTick() || ReplayPhysics.isAvailable()) {
             int currentTick = Math.max(0, this.settings.startTick() - 40);
 
             // Ensure replay server is paused at currentTick
@@ -755,6 +784,7 @@ public class ExportJob {
                 currentTick += 1;
                 this.setServerTickAndWait(replayServer, currentTick, true);
                 this.runClientTick(false);
+                ReplayPhysics.advanceUnrenderedTick(minecraft);
             }
 
             // Apply initial position and keyframes at start tick
@@ -806,6 +836,9 @@ public class ExportJob {
         }
         ReplayParticleTicks.tick(minecraft);
         this.updateSoundSource(minecraft);
+        if (this.settings.recordAudio()) {
+            minecraft.getSoundManager().tick(frozen);
+        }
 
         this.updateClientFreeze(frozen);
     }

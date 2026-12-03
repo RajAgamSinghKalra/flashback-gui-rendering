@@ -43,7 +43,7 @@ public class UiOverlayCapture {
     private static boolean activeInteractive;
     private static boolean activeBeforeBlurDrawn;
     private static boolean activeAfterBlurDrawn;
-    private static boolean activeBlur;
+    private static int activeBlurRadius;
     private static @Nullable GuiRenderer activeMainGui;
     private static @Nullable RenderTarget cachedHud;
     private static boolean mirroredCachedHud;
@@ -212,7 +212,7 @@ public class UiOverlayCapture {
             FramebufferUtils.blitTo(cachedHud.getColorTextureView(), getCaptureTarget(false), 0, 0, 1, 1);
             mirroredCachedHud = true;
         }
-        return getCaptureTarget(activeBlur);
+        return getCaptureTarget(activeBlurRadius > 0);
     }
 
     public static void resetCachedHud() {
@@ -227,12 +227,12 @@ public class UiOverlayCapture {
         return mirroredCachedHud;
     }
 
-    public static void markGuiBlur(GuiRenderer renderer) {
-        if (active && activeMainGui == renderer) activeBlur = true;
+    public static void markGuiBlur(GuiRenderer renderer, int radius) {
+        if (active && activeMainGui == renderer) activeBlurRadius = radius;
     }
 
     public static @Nullable RenderTarget captureSpatialTarget() {
-        RenderTarget target = getCaptureTarget(activeBlur);
+        RenderTarget target = getCaptureTarget(activeBlurRadius > 0);
         if (target != null && Minecraft.getInstance().mouseHandler.isMouseGrabbed()) {
             activeCursorType = "none";
         }
@@ -293,7 +293,7 @@ public class UiOverlayCapture {
                 rememberCapture(activeCaptureDecision);
             }
             activeRecorder.recordFrame(activeTick, activePartialTick, activeSampleReplayTime, activeWidth, activeHeight,
-                activeGuiScale, null, null, activeMouseX, activeMouseY, activeCursorType, activeInteractive, activeBlur);
+                activeGuiScale, null, null, activeMouseX, activeMouseY, activeCursorType, activeInteractive, activeBlurRadius);
             resetActiveFrameState();
             processPendingDownloads();
             return;
@@ -321,7 +321,7 @@ public class UiOverlayCapture {
         }
 
         PENDING_DOWNLOADS.add(new PendingDownload(activeRecorder, activeTick, activePartialTick, activeWidth, activeHeight,
-            activeGuiScale, activeSampleReplayTime, activeMouseX, activeMouseY, activeCursorType, activeInteractive, activeBlur, target));
+            activeGuiScale, activeSampleReplayTime, activeMouseX, activeMouseY, activeCursorType, activeInteractive, activeBlurRadius, target));
 
         resetActiveFrameState();
         processPendingDownloads();
@@ -366,7 +366,7 @@ public class UiOverlayCapture {
             pending.recorder.recordReadbackCompleted();
 
             pending.recorder.recordFrame(pending.tick, pending.partialTick, pending.sampleReplayTime, pending.width, pending.height, pending.guiScale,
-                before, after, pending.mouseX, pending.mouseY, pending.cursorType, pending.interactive, pending.blur);
+                before, after, pending.mouseX, pending.mouseY, pending.cursorType, pending.interactive, pending.blurRadius);
 
             iterator.remove();
             AVAILABLE_DOWNLOADS.addLast(pending.target);
@@ -413,7 +413,7 @@ public class UiOverlayCapture {
         activeRecorder = null;
         activeBeforeBlurDrawn = false;
         activeAfterBlurDrawn = false;
-        activeBlur = false;
+        activeBlurRadius = 0;
         activeMainGui = null;
         mirroredCachedHud = false;
         activeCaptureDecision = null;
@@ -430,7 +430,7 @@ public class UiOverlayCapture {
 
     private record PendingDownload(UiOverlayRecorder recorder, int tick, float partialTick, int width, int height,
                                    int guiScale, double sampleReplayTime, double mouseX, double mouseY, String cursorType, boolean interactive,
-                                   boolean blur, DownloadTarget target) {}
+                                   int blurRadius, DownloadTarget target) {}
 
     private record CaptureDecision(boolean shouldCapture, UiOverlayRecorder recorder, double replayTime, double sampleReplayTime, long captureNanos,
                                    int width, int height, int guiScale, String screenKey, String cursorType) {}

@@ -3,6 +3,7 @@ package com.moulberry.flashback.ui;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -261,6 +262,11 @@ public class UiOverlayManifest {
         public boolean interactive;
         public boolean includesHud;
         public boolean blur;
+        public int blurRadius = -1;
+
+        public int effectiveBlurRadius() {
+            return this.blurRadius >= 0 ? Math.min(32, this.blurRadius) : this.blur ? 2 : 0;
+        }
         public @Nullable Layer beforeBlur;
         public @Nullable Layer afterBlur;
 
@@ -291,6 +297,7 @@ public class UiOverlayManifest {
                 json.addProperty("includes_hud", true);
             }
             json.addProperty("blur", this.blur);
+            if (this.blurRadius >= 0) json.addProperty("blur_radius", this.blurRadius);
             if (this.beforeBlur != null) {
                 json.add("before_blur", this.beforeBlur.toJson());
             }
@@ -337,6 +344,9 @@ public class UiOverlayManifest {
             if (json.has("includes_hud")) {
                 sample.includesHud = json.get("includes_hud").getAsBoolean();
             }
+            if (json.get("blur_radius") instanceof JsonPrimitive radius && radius.isNumber()) {
+                sample.blurRadius = Math.clamp(radius.getAsInt(), 0, 32);
+            }
             if (json.has("blur")) {
                 sample.blur = json.get("blur").getAsBoolean();
             }
@@ -363,6 +373,7 @@ public class UiOverlayManifest {
             copy.interactive = this.interactive;
             copy.includesHud = this.includesHud;
             copy.blur = this.blur;
+            copy.blurRadius = this.blurRadius;
             copy.beforeBlur = this.beforeBlur == null ? null : this.beforeBlur.copy();
             copy.afterBlur = this.afterBlur == null ? null : this.afterBlur.copy();
             return copy;

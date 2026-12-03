@@ -22,7 +22,7 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.GameRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.data.AtlasIds;
+import com.moulberry.flashback.visuals.ReplayTextureClock;
 import net.minecraft.world.level.GameType;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -36,6 +36,12 @@ import java.util.Objects;
 
 @Mixin(GameRenderer.class)
 public abstract class MixinGameRenderer {
+    @com.llamalad7.mixinextras.injector.ModifyExpressionValue(method = "extractOptions", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/Options;getMenuBackgroundBlurriness()I"))
+    private int flashback$useRecordedPreviewBlur(int liveRadius) {
+        int recorded = com.moulberry.flashback.ui.UiOverlayPreview.blurRadius();
+        return recorded > 0 ? recorded : liveRadius;
+    }
     @Shadow
     @Final
     Minecraft minecraft;
@@ -73,13 +79,7 @@ public abstract class MixinGameRenderer {
     private void flashback$restoreRecordedCameraRenderState(Operation<Void> original) {
         try {
             UiOverlayCapture.beginFrame(this.minecraft.getDeltaTracker(), this.guiRenderer);
-            var replay = Flashback.getReplayServer();
-            if (replay != null && this.minecraft.level != null) {
-                var atlasManager = this.minecraft.getAtlasManager();
-                var metadata = replay.getMetadata();
-                if (metadata.itemAtlasStartTick != null) atlasManager.getAtlasOrThrow(AtlasIds.ITEMS).cycleAnimationFrames();
-                if (metadata.blockAtlasStartTick != null) atlasManager.getAtlasOrThrow(AtlasIds.BLOCKS).cycleAnimationFrames();
-            }
+            ReplayTextureClock.updateReplayAtlases(this.minecraft);
             original.call();
             UiOverlayCapture.endFrame();
         } finally {

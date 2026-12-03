@@ -1,7 +1,10 @@
 package com.moulberry.flashback.visuals;
 
+import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.record.FlashbackMeta;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.data.AtlasIds;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
@@ -14,6 +17,15 @@ public enum ReplayTextureClock {
         if (TextureAtlas.LOCATION_ITEMS.equals(location)) return ITEMS;
         if (TextureAtlas.LOCATION_BLOCKS.equals(location)) return BLOCKS;
         return null;
+    }
+
+    public static void updateReplayAtlases(Minecraft minecraft) {
+        var replay = Flashback.getReplayServer();
+        if (replay == null || minecraft.level == null || !replay.doClientRendering()) return;
+        var atlasManager = minecraft.getAtlasManager();
+        var metadata = replay.getMetadata();
+        if (metadata.itemAtlasStartTick != null) atlasManager.getAtlasOrThrow(AtlasIds.ITEMS).cycleAnimationFrames();
+        if (metadata.blockAtlasStartTick != null) atlasManager.getAtlasOrThrow(AtlasIds.BLOCKS).cycleAnimationFrames();
     }
 
     public @Nullable Long recordedStart(FlashbackMeta metadata) {

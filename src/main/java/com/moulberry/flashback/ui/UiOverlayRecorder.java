@@ -132,7 +132,7 @@ public class UiOverlayRecorder {
 
     public void recordFrame(int tick, float partialTick, double sampleTime, int width, int height, int guiScale,
                             @Nullable NativeImage beforeBlur, @Nullable NativeImage afterBlur,
-                            double mouseX, double mouseY, String cursorType, boolean interactive, boolean blur) {
+                            double mouseX, double mouseY, String cursorType, boolean interactive, int blurRadius) {
         long sequence;
         synchronized (this.resultLock) {
             sequence = this.nextSequence;
@@ -140,7 +140,7 @@ public class UiOverlayRecorder {
         }
 
         FrameJob job = new FrameJob(sequence, tick, partialTick, sampleTime, width, height, guiScale, beforeBlur, afterBlur,
-            mouseX, mouseY, cursorType, interactive, blur);
+            mouseX, mouseY, cursorType, interactive, blurRadius);
 
         if (!this.acceptingFrames) {
             closeJob(job);
@@ -539,7 +539,8 @@ public class UiOverlayRecorder {
         sample.cursorType = job.cursorType;
         sample.interactive = job.interactive;
         sample.includesHud = this.capturesHud && !job.clearFrame;
-        sample.blur = job.blur;
+        sample.blurRadius = job.blurRadius;
+        sample.blur = job.blurRadius > 0;
         sample.beforeBlur = copyLayer(beforeLayer);
         sample.afterBlur = copyLayer(afterLayer);
         return sample;
@@ -809,7 +810,7 @@ public class UiOverlayRecorder {
                                          @Nullable UiOverlayManifest.Layer afterLayer) {
         StringBuilder builder = new StringBuilder();
         builder.append(job.width).append('x').append(job.height).append('@').append(job.guiScale)
-            .append('|').append(job.blur).append('|');
+            .append('|').append(job.blurRadius).append('|');
         appendLayerSignature(builder, beforeLayer);
         builder.append('|');
         appendLayerSignature(builder, afterLayer);
@@ -971,13 +972,13 @@ public class UiOverlayRecorder {
         private final double mouseY;
         private final String cursorType;
         private final boolean interactive;
-        private final boolean blur;
+        private final int blurRadius;
         private final boolean clearFrame;
         private final long imageBytes;
 
         private FrameJob(long sequence, int tick, float partialTick, double sampleTime, int width, int height, int guiScale,
                          @Nullable NativeImage beforeBlur, @Nullable NativeImage afterBlur,
-                         double mouseX, double mouseY, String cursorType, boolean interactive, boolean blur) {
+                         double mouseX, double mouseY, String cursorType, boolean interactive, int blurRadius) {
             this.sequence = sequence;
             this.tick = tick;
             this.partialTick = partialTick;
@@ -991,7 +992,7 @@ public class UiOverlayRecorder {
             this.mouseY = mouseY;
             this.cursorType = cursorType;
             this.interactive = interactive;
-            this.blur = blur;
+            this.blurRadius = blurRadius;
             this.clearFrame = false;
             long imageBytes = 0;
             if (beforeBlur != null) {
@@ -1017,7 +1018,7 @@ public class UiOverlayRecorder {
             this.mouseY = 0.0;
             this.cursorType = "none";
             this.interactive = false;
-            this.blur = false;
+            this.blurRadius = 0;
             this.clearFrame = true;
             this.imageBytes = 0;
         }

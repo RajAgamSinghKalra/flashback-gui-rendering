@@ -461,6 +461,16 @@ public class ReplayServer extends IntegratedServer {
     }
 
     public void goToReplayTick(int tick) {
+        if (Flashback.EXPORT_JOB == null) {
+            var minecraft = net.minecraft.client.Minecraft.getInstance();
+            minecraft.execute(() -> {
+                if (Flashback.getReplayServer() != this) return;
+                com.moulberry.flashback.sound.ReplaySoundscape.stop(minecraft);
+                if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("voicechat")) {
+                    com.moulberry.flashback.compat.simple_voice_chat.SimpleVoiceChatPlayback.cleanUp();
+                }
+            });
+        }
         this.jumpToTick = tick;
     }
 
@@ -1596,6 +1606,7 @@ public class ReplayServer extends IntegratedServer {
     }
 
     private void clearDataForPlayingSnapshot() {
+        this.sendBlockAnimationTime(true);
         this.customPacketsInSnapshot.clear();
         for (ReplayPlayer replayViewer : this.replayViewers) {
             ServerPlayNetworking.send(replayViewer, FlashbackClearParticles.INSTANCE);
@@ -1606,6 +1617,20 @@ public class ReplayServer extends IntegratedServer {
         this.bossEvents.clear();
         this.chestLids.clear();
         this.gamePacketHandler.clearDataForPlayingSnapshot();
+    }
+
+    private int sentBlockAnimationTick = -1;
+
+    void sendBlockAnimationTime(boolean reset) {
+        if (!com.moulberry.flashback.compat.ReplayWorldAnimations.INSTALLED
+                || (!reset && this.sentBlockAnimationTick == this.currentTick) || this.replayViewers.isEmpty()) {
+            return;
+        }
+        this.sentBlockAnimationTick = this.currentTick;
+        var sample = new com.moulberry.flashback.packet.ReplayBlockAnimationTime(this.currentTick, reset);
+        for (ReplayPlayer viewer : this.replayViewers) {
+            ServerPlayNetworking.send(viewer, sample);
+        }
     }
 
     public void blockChangeOccurred(BlockPos blockPos, BlockState result) {

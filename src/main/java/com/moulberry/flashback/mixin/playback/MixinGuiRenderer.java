@@ -6,7 +6,6 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.moulberry.flashback.ui.UiOverlayCapture;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -48,9 +47,10 @@ public abstract class MixinGuiRenderer {
 
     @WrapOperation(method = "draw", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;processBlurEffect()V"))
     private void flashback$recordGuiBlur(GameRenderer renderer, Operation<Void> original) {
+        int radius = renderer.gameRenderState().optionsRenderState.menuBackgroundBlurriness;
         original.call(renderer);
-        if (Minecraft.getInstance().options.menuBackgroundBlurriness().get() > 0) {
-            UiOverlayCapture.markGuiBlur((GuiRenderer)(Object)this);
+        if (radius > 0) {
+            UiOverlayCapture.markGuiBlur((GuiRenderer)(Object)this, radius);
         }
     }
 }

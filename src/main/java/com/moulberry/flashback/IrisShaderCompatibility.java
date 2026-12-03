@@ -4,6 +4,7 @@ import com.moulberry.flashback.combo_options.ExportProjection;
 import com.moulberry.flashback.compat.IrisApiWrapper;
 import com.moulberry.flashback.configuration.FlashbackConfigV1;
 import net.fabricmc.loader.api.FabricLoader;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,10 +17,6 @@ import java.util.Set;
 
 public class IrisShaderCompatibility {
 
-    private static final long SHADER_STATE_REFRESH_NANOS = 250_000_000L;
-
-    private static Boolean cachedShaderPackInUse = null;
-    private static long nextShaderStateRefreshNanos = Long.MIN_VALUE;
     private static boolean loggedIsolationSession = false;
     private static boolean loggedApiFailure = false;
     private static final Set<String> LOGGED_HOOKS = new LinkedHashSet<>();
@@ -30,36 +27,30 @@ public class IrisShaderCompatibility {
 
     public static boolean isShaderPackInUse() {
         if (!Flashback.isIrisLoaded()) {
-            cachedShaderPackInUse = false;
             return false;
         }
-
-        long now = System.nanoTime();
-        Boolean cached = cachedShaderPackInUse;
-        if (cached != null && now < nextShaderStateRefreshNanos) {
-            return cached;
+        // Iris' API reads the current pipeline. Caching its answer across a reload
+        // can apply Flashback's world-target changes to a newly active shader pipeline.
+        try {
+            return IrisApiWrapper.isShaderPackInUse();
+        } catch (RuntimeException | LinkageError error) {
+            if (!loggedApiFailure) {
+                loggedApiFailure = true;
+                Flashback.LOGGER.warn("Unable to query Iris shaderpack runtime state through Iris API; falling back to iris.properties.", error);
+            }
+            return Flashback.areIrisShadersEnabled();
         }
+    }
 
-        synchronized (IrisShaderCompatibility.class) {
-            cached = cachedShaderPackInUse;
-            if (cached != null && now < nextShaderStateRefreshNanos) {
-                return cached;
-            }
-
-            boolean shaderPackInUse = false;
-            try {
-                shaderPackInUse = IrisApiWrapper.isShaderPackInUse();
-            } catch (Throwable throwable) {
-                if (!loggedApiFailure) {
-                    loggedApiFailure = true;
-                    Flashback.LOGGER.warn("Unable to query Iris shaderpack runtime state through Iris API; falling back to iris.properties.", throwable);
-                }
-                shaderPackInUse = Flashback.areIrisShadersEnabled();
-            }
-
-            cachedShaderPackInUse = shaderPackInUse;
-            nextShaderStateRefreshNanos = now + SHADER_STATE_REFRESH_NANOS;
-            return shaderPackInUse;
+    public static @Nullable String captureShaderPackName() {
+        if (!isShaderPackInUse()) {
+            return "";
+        }
+        try {
+            return IrisApiWrapper.getCurrentPackName();
+        } catch (RuntimeException | LinkageError error) {
+            Flashback.LOGGER.warn("Unable to capture the active Iris shaderpack name", error);
+            return null;
         }
     }
 

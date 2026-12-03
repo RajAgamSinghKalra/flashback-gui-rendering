@@ -21,6 +21,7 @@ public interface FlashbackVoiceChatSound extends CustomPacketPayload {
 
     UUID source();
     short[] samples();
+    int MAX_FRAME_SAMPLES = 48000;
     void writeExtraData(FriendlyByteBuf friendlyByteBuf);
 
     byte TYPE_STATIC_SOUND = 0;
@@ -60,6 +61,9 @@ public interface FlashbackVoiceChatSound extends CustomPacketPayload {
             UUID uuid = friendlyByteBuf.readUUID();
 
             int sampleCount = friendlyByteBuf.readVarInt();
+            if (sampleCount < 0 || sampleCount > MAX_FRAME_SAMPLES || sampleCount > (friendlyByteBuf.readableBytes() - 1) / 2) {
+                throw new DecoderException("Invalid voice chat frame size");
+            }
             short[] samples = new short[sampleCount];
             for (int i = 0; i < sampleCount; i++) {
                 samples[i] = friendlyByteBuf.readShort();

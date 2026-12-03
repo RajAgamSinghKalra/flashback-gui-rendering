@@ -475,6 +475,7 @@
   "flashback.recording_controls_location.left": "Left",
   "flashback.recording_controls_location.hidden": "Hidden",
   "flashback.disable_server_resource_packs": "Disable Server Resource Packs",
+  "flashback.menu.file.recorded_shader": "Recorded shader: %s",
   "flashback.keymod.alt": "Alt",
   "flashback.keymod.ctrl": "Ctrl",
   "flashback.keymod.mac_cmd": "Cmd",

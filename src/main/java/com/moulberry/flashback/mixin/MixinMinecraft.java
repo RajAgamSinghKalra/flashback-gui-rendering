@@ -33,6 +33,7 @@ import com.moulberry.flashback.ext.MinecraftExt;
 import com.moulberry.flashback.editor.ui.ReplayUI;
 import com.moulberry.flashback.visuals.AccurateEntityPositionHandler;
 import com.moulberry.flashback.visuals.CameraStateHandler;
+import com.moulberry.flashback.visuals.ReplayTextureClock;
 import com.moulberry.flashback.compat.ReplayEnvironment;
 import it.unimi.dsi.fastutil.floats.FloatUnaryOperator;
 import net.minecraft.client.gui.Gui;
@@ -213,6 +214,12 @@ public abstract class MixinMinecraft extends ReentrantBlockableEventLoop<Runnabl
     @Unique
     private boolean inReplayLast = false;
 
+    @Inject(method = "tick", at = @At("HEAD"))
+    private void flashback$applyPausedTexturePhase(CallbackInfo ci) {
+        // Catch up even when the game runs multiple client ticks between renders.
+        ReplayTextureClock.updateReplayAtlases((Minecraft)(Object)this);
+    }
+
     @Inject(method = "tick", at = @At("RETURN"))
     public void tick(CallbackInfo ci) {
         if (Flashback.RECORDER != null) {
@@ -344,6 +351,7 @@ public abstract class MixinMinecraft extends ReentrantBlockableEventLoop<Runnabl
         original.call(screen, isTransferring, stopSounds);
         // Voxy releases its database in a tail injection on disconnect.
         if (replayServer != null) {
+            com.moulberry.flashback.compat.ReplayWorldAnimations.disconnected();
             replayServer.clientDisconnected();
         }
         Flashback.updateIsInReplay();
