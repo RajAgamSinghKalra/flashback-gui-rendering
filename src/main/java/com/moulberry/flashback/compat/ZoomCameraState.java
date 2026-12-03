@@ -18,32 +18,13 @@ public final class ZoomCameraState {
     private static @Nullable Adapter adapter;
 
     private record Adapter(Method core, Method transition, Method overlay, Method transitionActive, Method apply,
-                           Method fade, Method overlayActive, Object scaleOption, Object fadeOption, Method optionValue,
+                           Method fade, Method overlayActive, Object scaleOption, Object fadeOption, Object handsOption, Method optionValue,
                            Class<?> spyglass, Field glassTexture, Field glassScale, Class<?> vignette, Field vignetteTexture) {}
 
     public static @Nullable Zoom capture(float partialTick) {
-        if (!LOADED) return null;
+        var a = getAdapter();
+        if (a == null) return null;
         try {
-            if (!attempted) {
-                attempted = true;
-                var zoom = Class.forName(PACKAGE + "zoom.Zoom");
-                var core = Class.forName(PACKAGE + "zoom.ZoomCore");
-                var transition = Class.forName(PACKAGE + "zoom.transitions.EasedTransitionMode");
-                var overlay = Class.forName(PACKAGE + "zoom.overlays.Overlay");
-                var spyglass = Class.forName(PACKAGE + "zoom.overlays.SpyglassOverlay");
-                var vignette = Class.forName(PACKAGE + "zoom.overlays.VignetteOverlay");
-                Object config = Class.forName(PACKAGE + "config.OkZoomerConfigManager").getField("CONFIG").get(null);
-                Object appearance = config.getClass().getField("appearance").get(config);
-                Object scaleOption = appearance.getClass().getField("persistentInterface").get(appearance);
-                Object fadeOption = appearance.getClass().getField("hideCrosshair").get(appearance);
-                adapter = new Adapter(zoom.getMethod("getZoomCore"), core.getMethod("transitionMode"), core.getMethod("overlay"),
-                    transition.getMethod("getActive"), transition.getMethod("applyZoom", float.class, float.class),
-                    transition.getMethod("getFade", float.class), overlay.getMethod("getActive"),
-                    scaleOption, fadeOption, scaleOption.getClass().getMethod("value"), spyglass, field(spyglass, "textureId"),
-                    field(spyglass, "scale"), vignette, field(vignette, "textureId"));
-            }
-            var a = adapter;
-            if (a == null) return null;
             Object core = a.core.invoke(null);
             Object transition = a.transition.invoke(core);
             if (!(boolean)a.transitionActive.invoke(transition)) return OFF;
@@ -67,6 +48,49 @@ public final class ZoomCameraState {
             Flashback.LOGGER.warn("Ok Zoomer presentation capture is unavailable", e);
             return null;
         }
+    }
+
+    public static float applyLivePreviewZoom(float base, float partialTick, boolean hands) {
+        if (!Flashback.isInReplay() || Flashback.isExporting()) return base;
+        var a = getAdapter();
+        if (a == null) return base;
+        try {
+            Object transition = a.transition.invoke(a.core.invoke(null));
+            if (!(boolean) a.transitionActive.invoke(transition) || hands && !(boolean) a.optionValue.invoke(a.handsOption)) return base;
+            float zoomed = (float) a.apply.invoke(transition, base, partialTick);
+            return Float.isFinite(zoomed) && zoomed > 0f ? zoomed : base;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            adapter = null;
+            Flashback.LOGGER.warn("Ok Zoomer live replay zoom is unavailable", ex);
+            return base;
+        }
+    }
+
+    private static @Nullable Adapter getAdapter() {
+        if (!LOADED || attempted) return adapter;
+        attempted = true;
+        try {
+            var zoom = Class.forName(PACKAGE + "zoom.Zoom");
+            var core = Class.forName(PACKAGE + "zoom.ZoomCore");
+            Method transitionMode = core.getMethod("transitionMode");
+            var transition = transitionMode.getReturnType();
+            var overlay = Class.forName(PACKAGE + "zoom.overlays.Overlay");
+            var spyglass = Class.forName(PACKAGE + "zoom.overlays.SpyglassOverlay");
+            var vignette = Class.forName(PACKAGE + "zoom.overlays.VignetteOverlay");
+            Object config = Class.forName(PACKAGE + "config.OkZoomerConfigManager").getField("CONFIG").get(null);
+            Object appearance = config.getClass().getField("appearance").get(config);
+            Object scaleOption = appearance.getClass().getField("persistentInterface").get(appearance);
+            Object fadeOption = appearance.getClass().getField("hideCrosshair").get(appearance);
+            Object handsOption = appearance.getClass().getField("zoomHands").get(appearance);
+            adapter = new Adapter(zoom.getMethod("getZoomCore"), transitionMode, core.getMethod("overlay"),
+                transition.getMethod("getActive"), transition.getMethod("applyZoom", float.class, float.class),
+                transition.getMethod("getFade", float.class), overlay.getMethod("getActive"),
+                scaleOption, fadeOption, handsOption, scaleOption.getClass().getMethod("value"), spyglass, field(spyglass, "textureId"),
+                field(spyglass, "scale"), vignette, field(vignette, "textureId"));
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            Flashback.LOGGER.warn("Could not bind Ok Zoomer's replay camera integration", ex);
+        }
+        return adapter;
     }
 
     private static Field field(Class<?> type, String name) throws NoSuchFieldException {

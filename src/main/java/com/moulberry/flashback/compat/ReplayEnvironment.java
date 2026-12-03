@@ -18,7 +18,7 @@ import static com.moulberry.flashback.packet.FlashbackEnvironment.*;
 public final class ReplayEnvironment {
     private static final Field[] LEAVES = fields("fallingleaves", "randommcsomethin.fallingleaves.util.Wind", "windX", "windZ");
     private static final Field[] RAIN = fields("particlerain", "pigcart.particlerain.ParticleSpawner", "afterWeatherTicksLeft",
-        "particleCount", "heightCache");
+        "particleCount", "heightCache", "ticksUntilSkyFXIdle", "ticksUntilSurfaceFXIdle", "spawnAttemptsUntilBlockFXIdle");
     private static final boolean COOL_RAIN = FabricLoader.getInstance().isModLoaded("coolrain");
     private static final Field[] ASYNC_RAIN = RAIN.length == 0 ? new Field[0] :
         fields("asyncparticles", "fun.qu_an.minecraft.asyncparticles.client.compat.particlerain.ParticleRainCompat", "particleCount");
@@ -85,6 +85,9 @@ public final class ReplayEnvironment {
         try {
             ((Map<?, ?>)RAIN[2].get(null)).clear();
             RAIN[1].setInt(null, 0);
+            RAIN[3].setInt(null, 0);
+            RAIN[4].setInt(null, 0);
+            RAIN[5].setInt(null, 0);
             if (ASYNC_RAIN.length != 0) ((AtomicInteger)ASYNC_RAIN[0].get(null)).set(0);
             if (CLEAR_RAIN_WIND != null) CLEAR_RAIN_WIND.invoke(null);
         } catch (ReflectiveOperationException e) {

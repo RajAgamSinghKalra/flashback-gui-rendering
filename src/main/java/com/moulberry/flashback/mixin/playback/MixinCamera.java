@@ -6,13 +6,12 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.IrisShaderCompatibility;
+import com.moulberry.flashback.compat.ZoomCameraState;
 import com.moulberry.flashback.combo_options.ExportProjection;
 import com.moulberry.flashback.exporting.ExportJob;
 import com.moulberry.flashback.ext.MinecraftExt;
 import com.moulberry.flashback.ext.ProjectionExt;
 import com.moulberry.flashback.packet.FlashbackCameraState;
-import com.moulberry.flashback.state.EditorState;
-import com.moulberry.flashback.state.EditorStateManager;
 import com.moulberry.flashback.visuals.AccurateEntityPositionHandler;
 import com.moulberry.flashback.visuals.CameraRotation;
 import com.moulberry.flashback.visuals.CameraStateHandler;
@@ -116,12 +115,11 @@ public abstract class MixinCamera {
         if (sample != null) {
             this.setPosition(sample.x(), sample.y(), sample.z());
             this.detached = sample.detached();
-            if (!this.isPanoramicMode) this.fov = sample.fov();
             var view = sample.renderedView();
             if (view != null) {
                 this.xRot = view.pitch();
                 this.yRot = view.yaw();
-                this.hudFov = view.hudFov();
+                this.hudFov = ZoomCameraState.applyLivePreviewZoom(view.hudFov(), deltaTracker.getGameTimeDeltaPartialTick(false), true);
             }
         }
 
@@ -185,22 +183,17 @@ public abstract class MixinCamera {
     public float calculateFov(float partialTicks, Operation<Float> original) {
         if (!flashback$isMainCamera()) return original.call(partialTicks);
         if (this.isPanoramicMode) return 90.0f;
+        if (!Flashback.isInReplay()) return original.call(partialTicks);
+        float editedFov = CameraStateHandler.getEditedFov();
         var sample = RecordedCameraRenderState.getViewSample();
-        if (sample != null) return sample.fov();
+        if (Float.isFinite(editedFov) || sample != null) {
+            float base = Float.isFinite(editedFov) ? editedFov : sample.fov();
+            return ZoomCameraState.applyLivePreviewZoom(base, partialTicks, false);
+        }
         if (!IrisShaderCompatibility.shouldAllowCameraOverrides("camera FOV override")) {
             return original.call(partialTicks);
         }
-
-        if (Flashback.isInReplay()) {
-            EditorState editorState = EditorStateManager.getCurrent();
-            if (editorState != null && editorState.replayVisuals.overrideFov) {
-                return editorState.replayVisuals.overrideFovAmount;
-            } else {
-                return this.minecraft.options.fov().get().intValue();
-            }
-        }
-
-        return original.call(partialTicks);
+        return ZoomCameraState.applyLivePreviewZoom(this.minecraft.options.fov().get(), partialTicks, false);
     }
 
     @WrapOperation(method = "update", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;setupPerspective(FFFFF)V"))

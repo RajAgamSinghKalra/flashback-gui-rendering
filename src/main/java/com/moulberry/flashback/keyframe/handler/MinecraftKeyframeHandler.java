@@ -19,10 +19,16 @@ public class MinecraftKeyframeHandler implements KeyframeHandler {
     );
 
     private final Minecraft minecraft;
+    private final EditorState exportState;
     private boolean appliedCameraPosition = false;
 
     public MinecraftKeyframeHandler(Minecraft minecraft) {
+        this(minecraft, null);
+    }
+
+    public MinecraftKeyframeHandler(Minecraft minecraft, EditorState exportState) {
         this.minecraft = minecraft;
+        this.exportState = exportState;
     }
 
     @Override
@@ -71,7 +77,7 @@ public class MinecraftKeyframeHandler implements KeyframeHandler {
 
     @Override
     public void applyFov(float fov) {
-        EditorState editorState = EditorStateManager.getCurrent();
+        EditorState editorState = this.exportState != null ? this.exportState : EditorStateManager.getCurrent();
         if (editorState != null) {
             editorState.replayVisuals.setFov(fov);
         }

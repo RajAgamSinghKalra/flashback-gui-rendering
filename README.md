@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.23**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.24**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Download the 0.43.6+gui.23 prerelease for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.23-mc26.3)
+[Download the 0.43.6+gui.24 prerelease for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.24-mc26.3)
 
-The compatibility work covers camera and interface mods, maps and distant players, environmental effects, audio, and rendering. The 0.43.6+gui.23 development build adds recorded blur transitions, replay-aware Perception effects, and export handling for Dynamic FPS and FancyMenu. Earlier builds also capture Physics Mod Pro block debris and dropped-item rotation and replay water effects.
+The compatibility work covers camera and interface mods, maps and distant players, environmental effects, audio, and rendering. The 0.43.6+gui.24 hotfix stabilizes the export cancellation prompt and cleanup, restores Particle Rain in replays, and fixes recorded zoom and editor FOV overrides. Earlier builds also capture blur transitions, Perception effects, and Physics Mod Pro debris and water effects.
 
 ## Important distribution notice
 

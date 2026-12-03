@@ -4,6 +4,7 @@ import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.compat.CameraModCompatibility;
 import com.moulberry.flashback.packet.FlashbackCameraState;
 import com.moulberry.flashback.playback.ReplayServer;
+import com.moulberry.flashback.state.EditorStateManager;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -56,6 +57,14 @@ public class CameraStateHandler {
         return server != null && !server.getCameraTracks(currentReplaySampleTime(0.0f)).camera().isEmpty();
     }
 
+    public static float getEditedFov() {
+        var export = Flashback.EXPORT_JOB;
+        var state = export != null && export.isRunning() ? export.getSettings().editorState() : EditorStateManager.getCurrent();
+        if (state == null || !state.replayVisuals.overrideFov) return Float.NaN;
+        float fov = state.replayVisuals.overrideFovAmount;
+        return Float.isFinite(fov) && fov > 0f && fov < 180f ? fov : Float.NaN;
+    }
+
     public static double currentReplaySampleTime(float partialTick) {
         if (Flashback.EXPORT_JOB != null) {
             return Flashback.EXPORT_JOB.getSettings().startTick() + Flashback.EXPORT_JOB.getCurrentTickDouble();
@@ -70,10 +79,19 @@ public class CameraStateHandler {
     }
 
     private static @Nullable FlashbackCameraState.Sample getInterpolatedSample(float partialTick) {
+        return getInterpolatedSample(currentReplaySampleTime(partialTick), partialTick);
+    }
+
+    public static @Nullable FlashbackCameraState.Sample getRecordedWeatherCamera() {
+        var replay = Flashback.getReplayServer();
+        if (replay == null || !shouldUseRecordedView()) return null;
+        return getInterpolatedSample(replay.getReplayTick(), 0f);
+    }
+
+    private static @Nullable FlashbackCameraState.Sample getInterpolatedSample(double sampleTime, float partialTick) {
 
         var server = Flashback.getReplayServer();
         if (server == null) return null;
-        double sampleTime = currentReplaySampleTime(partialTick);
         var samples = server.getCameraTracks(sampleTime).camera();
         if (samples.isEmpty()) {
             logMissingRecordedCameraStateOnce();

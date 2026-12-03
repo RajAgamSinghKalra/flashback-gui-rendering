@@ -99,7 +99,11 @@ public class ExportJob {
     private boolean running = false;
     private boolean shouldChangeFramebufferSize = false;
     private long lastRenderMillis;
-    private long escapeCancelStartMillis = -1;
+    private static final long CANCEL_HOLD_NANOS = 3_000_000_000L;
+    private boolean holdingEscape;
+    private boolean escapeKeyPressed;
+    private long escapeCancelStartNanos;
+    private boolean cancelRequested;
     private long renderStartTime;
 
     private final Random particleRandom;
@@ -505,7 +509,7 @@ public class ExportJob {
                 FlashbackAudioManager.startHandling();
             }
             try {
-                MinecraftKeyframeHandler keyframeHandler = new MinecraftKeyframeHandler(mc);
+                MinecraftKeyframeHandler keyframeHandler = new MinecraftKeyframeHandler(mc, this.settings.editorState());
                 this.settings.editorState().applyKeyframes(keyframeHandler, (float)(this.settings.startTick() + currentTickDouble));
                 CameraStateHandler.setExportCameraKeyframed(keyframeHandler.hasAppliedCameraPosition());
                 if (!frozen && this.settings.recordAudio()) RecordedCinematicMusic.apply(mc);
@@ -667,6 +671,7 @@ public class ExportJob {
 
             if (cancel) {
                 ExportJobQueue.drainingQueue = false;
+                Flashback.LOGGER.info("Export cancelled at frame {} of {}; finalizing the partial video", tickIndex + 1, ticks.size());
                 break;
             }
         }
@@ -795,7 +800,7 @@ public class ExportJob {
                 player.getInterpolation().cancel();
                 player.setDeltaMovement(Vec3.ZERO);
             }
-            MinecraftKeyframeHandler keyframeHandler = new MinecraftKeyframeHandler(Minecraft.getInstance());
+            MinecraftKeyframeHandler keyframeHandler = new MinecraftKeyframeHandler(Minecraft.getInstance(), this.settings.editorState());
             this.settings.editorState().applyKeyframes(keyframeHandler, this.settings.startTick());
             CameraStateHandler.setExportCameraKeyframed(keyframeHandler.hasAppliedCameraPosition());
             this.runClientTick(false);
@@ -876,7 +881,11 @@ public class ExportJob {
                 RenderTarget previewFramebuffer = this.lastExportPreviewFramebuffer != null ?
                     this.lastExportPreviewFramebuffer :
                     Minecraft.getInstance().gameRenderer.mainRenderTarget();
-                finishFrameFinal(previewFramebuffer, progress, showDrainProgress && firstDrainFrame);
+                if (showDrainProgress) {
+                    finishFrameFinal(previewFramebuffer, progress, firstDrainFrame);
+                } else {
+                    this.finishFrame(previewFramebuffer, this.createProgressLines("Rendering"), false, true);
+                }
                 firstDrainFrame = false;
             } else {
                 RenderSystem.executePendingTasks();
@@ -1152,6 +1161,7 @@ public class ExportJob {
     private boolean finishFrameNormal(RenderTarget framebuffer, int currentFrame, int totalFrames) {
         this.updateProgress(currentFrame, totalFrames, "Rendering");
 
+        if (this.cancelRequested) return true;
         if (currentFrame == totalFrames) {
             this.finishFrameFinal(framebuffer, "Saving", true);
             return false;
@@ -1177,6 +1187,7 @@ public class ExportJob {
         RenderSystem.executePendingTasks();
         RenderSystem.pollEvents(Minecraft.getInstance().sdlEventHandler);
 
+        if (showCancel) this.updateEscapeCancellation();
         long currentTime = System.currentTimeMillis();
         if (currentTime - this.lastRenderMillis > 1000/60 || forceShow) {
             this.lastRenderMillis = currentTime;
@@ -1184,10 +1195,8 @@ public class ExportJob {
             RenderSystem.getDevice().createCommandEncoder().submit();
             RenderSystem.getDynamicUniforms().reset();
             Minecraft.getInstance().levelRenderer.endFrame();
-            return false;
+            return this.cancelRequested;
         }
-
-        boolean cancel = false;
 
         Window window = Minecraft.getInstance().getWindow();
 
@@ -1256,21 +1265,14 @@ public class ExportJob {
         lines.add("");
 
         if (showCancel) {
-            if (InputHelper.isKeyDownRaw(ImGuiKey.Escape)) {
-                long current = System.currentTimeMillis();
-                if (this.escapeCancelStartMillis <= 0 || current < this.escapeCancelStartMillis) {
-                    this.escapeCancelStartMillis = current;
-                }
-                if (current - this.escapeCancelStartMillis > 3000) {
-                    cancel = true;
-                    lines.add("Saving...");
-                } else {
-                    long remainingSeconds = 3 - (current - this.escapeCancelStartMillis) / 1000;
-                    lines.add("Hold [ESC] to cancel (" + remainingSeconds + "s)");
-                }
+            if (this.cancelRequested) {
+                lines.add("Saving partial video...");
+            } else if (this.holdingEscape) {
+                long remaining = CANCEL_HOLD_NANOS - (System.nanoTime() - this.escapeCancelStartNanos);
+                long seconds = Math.clamp((remaining + 999_999_999L) / 1_000_000_000L, 1L, 3L);
+                lines.add("Hold [ESC] to cancel (" + seconds + "s)");
             } else {
                 lines.add("Hold [ESC] to cancel");
-                this.escapeCancelStartMillis = -1;
             }
         }
 
@@ -1393,7 +1395,26 @@ public class ExportJob {
         RenderSystem.getDynamicUniforms().reset();
         Minecraft.getInstance().levelRenderer.endFrame();
 
-        return cancel;
+        return this.cancelRequested;
+    }
+
+    private void updateEscapeCancellation() {
+        if (this.cancelRequested) return;
+        if (!this.escapeKeyPressed && !InputHelper.isKeyDownRaw(ImGuiKey.Escape)) {
+            this.holdingEscape = false;
+            return;
+        }
+        long now = System.nanoTime();
+        if (!this.holdingEscape) {
+            this.holdingEscape = true;
+            this.escapeCancelStartNanos = now;
+        } else if (now - this.escapeCancelStartNanos >= CANCEL_HOLD_NANOS) {
+            this.cancelRequested = true;
+        }
+    }
+
+    public void setEscapeKeyPressed(boolean pressed) {
+        this.escapeKeyPressed = pressed;
     }
 
     private String formatTime(long millis) {

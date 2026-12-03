@@ -10,8 +10,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @IfModLoaded("ok_zoomer")
 @Pseudo
-@Mixin(targets = {"page.langeweile.ok_zoomer.zoom.transitions.EasedTransitionMode",
-    "page.langeweile.ok_zoomer.zoom.overlays.VignetteOverlay", "page.langeweile.ok_zoomer.zoom.overlays.SpyglassOverlay"},
+@Mixin(targets = {"page.langeweile.ok_zoomer.zoom.overlays.VignetteOverlay", "page.langeweile.ok_zoomer.zoom.overlays.SpyglassOverlay"},
     remap = false)
 public abstract class MixinZoomPresentation {
     @Inject(method = "getActive", at = @At("HEAD"), cancellable = true, require = 0)
@@ -20,9 +19,4 @@ public abstract class MixinZoomPresentation {
         if (presentation != null && presentation.zoom() != null) cir.setReturnValue(false);
     }
 
-    @Inject(method = "getFade", at = @At("HEAD"), cancellable = true, require = 0)
-    private void flashback$avoidDoubleCrosshairFade(float partialTick, CallbackInfoReturnable<Float> cir) {
-        var presentation = RecordedCameraRenderState.getPresentation();
-        if (presentation != null && presentation.zoom() != null) cir.setReturnValue(0f);
-    }
 }
