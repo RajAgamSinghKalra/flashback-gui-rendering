@@ -4,6 +4,9 @@
   "plugin": "com.moulberry.mixinconstraints.ConstraintsMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "OptionsScreenAccessor",
+    "compat.iris.MixinIrisAtlasSamplerScope",
+    "compat.iris.MixinPagesOfAtlasReservations",
     "MixinDebugScreenEntryList",
     "MixinDebugScreenOverlay",
     "MixinGlCommandEncoder",

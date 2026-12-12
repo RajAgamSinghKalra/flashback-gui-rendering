@@ -37,6 +37,7 @@ import com.moulberry.flashback.visuals.ReplayTextureClock;
 import com.moulberry.flashback.compat.ReplayEnvironment;
 import it.unimi.dsi.fastutil.floats.FloatUnaryOperator;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.screens.LoadingOverlay;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.progress.LevelLoadListener;
 import net.minecraft.util.Util;
@@ -66,11 +67,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 @Mixin(Minecraft.class)
 public abstract class MixinMinecraft extends ReentrantBlockableEventLoop<Runnable> implements MinecraftExt {
+
+    @Shadow
+    private CompletableFuture<Void> pendingReload;
 
     public MixinMinecraft(String string) {
         super(string, true);
@@ -362,15 +367,18 @@ public abstract class MixinMinecraft extends ReentrantBlockableEventLoop<Runnabl
 
     @Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;runAllTasks()V", shift = At.Shift.AFTER))
     public void runTick_runAllTasks(boolean runTick, CallbackInfo ci) {
+        // Vanilla may queue another reload behind the loading overlay, including after failure recovery.
+        boolean reloadInProgress = this.pendingReload != null
+            || ((Minecraft) (Object) this).gui.overlay() instanceof LoadingOverlay;
         if (ExportJobQueue.drainingQueue) {
             if (ExportJobQueue.queuedJobs.isEmpty()) {
                 ExportJobQueue.drainingQueue = false;
-            } else if (Flashback.EXPORT_JOB == null) {
+            } else if (!reloadInProgress && Flashback.EXPORT_JOB == null) {
                 Flashback.EXPORT_JOB = new ExportJob(ExportJobQueue.queuedJobs.removeFirst());
             }
         }
 
-        if (Flashback.EXPORT_JOB != null && !ReplayUI.isActive()) {
+        if (!reloadInProgress && Flashback.EXPORT_JOB != null && !ReplayUI.isActive()) {
             try {
                 PerfectFrames.enable();
                 Flashback.EXPORT_JOB.run();

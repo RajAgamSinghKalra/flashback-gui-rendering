@@ -2,13 +2,13 @@ package com.moulberry.flashback.editor.ui.windows;
 
 import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.compat.IrisApiWrapper;
+import com.moulberry.flashback.compat.ReplayResourcePacks;
 import com.moulberry.flashback.configuration.FlashbackConfigV1;
 import com.moulberry.flashback.exporting.ExportJobQueue;
 import com.moulberry.flashback.screen.select_replay.SelectReplayScreen;
 import imgui.moulberry90.ImGui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 
@@ -41,11 +41,7 @@ public class MainMenuBar {
                 ExportScreenshotWindow.open();
             }
             if (ImGui.menuItem(I18n.get("resourcePack.title") + "##ResourcePacks")) {
-                Minecraft minecraft = Minecraft.getInstance();
-                minecraft.gui.setScreen(new PackSelectionScreen(minecraft.getResourcePackRepository(), repository -> {
-                    minecraft.options.updateResourcePacks(repository);
-                    minecraft.gui.setScreen(null);
-                }, minecraft.getResourcePackDirectory(), Component.translatable("resourcePack.title")));
+                ReplayResourcePacks.openSelectionScreen(Minecraft.getInstance());
             }
             if (Flashback.isIrisLoaded()) {
                 if (ImGui.menuItem(I18n.get(IrisApiWrapper.getShaderPackScreenLanguageKey()) + "##ShaderPacks")) {

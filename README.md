@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.24**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.25**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Download the 0.43.6+gui.24 prerelease for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.24-mc26.3)
+[Download the 0.43.6+gui.25 prerelease for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.25-mc26.3)
 
-The compatibility work covers camera and interface mods, maps and distant players, environmental effects, audio, and rendering. The 0.43.6+gui.24 hotfix stabilizes the export cancellation prompt and cleanup, restores Particle Rain in replays, and fixes recorded zoom and editor FOV overrides. Earlier builds also capture blur transitions, Perception effects, and Physics Mod Pro debris and water effects.
+The 0.43.6+gui.25 build uses Minecraft’s pack-apply callback from the replay editor, waits for resource loading before export, and fixes an Iris sampler allocation conflict with Pages of Atlas. Earlier builds cover camera and interface mods, maps and distant players, environmental effects, audio, and rendering.
 
 ## Important distribution notice
 
@@ -18,7 +18,7 @@ Flashback is copyright Moulberry. Its [license](LICENSE.md) says **“Do not red
 
 ## Installation
 
-1. Use Minecraft **26.3** on Fabric with a compatible Fabric API and Java runtime. This release was tested with Fabric Loader **0.20.1**, Fabric API **0.163.0+26.3**, and **Java 25**.
+1. Use Minecraft **26.3** on Fabric with a compatible Fabric API and Java runtime. This release was tested with Fabric Loader **0.20.1**, Fabric API **0.169.0+26.3**, and **Java 25**.
 2. Back up your profile and replays. Close Minecraft.
 3. Download the JAR from [Releases](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases) and put it in the profile's `mods` folder. Remove or disable any other Flashback JAR first: both use the same `flashback` mod ID and cannot be loaded together.
 4. Launch the game and enable **Record UI Overlay** in Flashback's recording settings if it is not already enabled. New recordings must contain overlay data for interfaces to appear later.
@@ -29,6 +29,15 @@ The release file is an **unofficial build**, not a download from the upstream cr
 
 - **Recorded interfaces:** captures GUI layers and cursor states during recording, saves them in the replay, and composites them during preview and export. Inventory, container and pause screens were exercised in local tests. The overlay stores captured pixels, so it is not a fully re-rendered high-resolution interface; dropped or sparse samples can still cause visual differences.
 - **Resource packs:** records the selected pack IDs and their order and warns if playback uses a different selection. **File → Select Resource Packs** in the replay editor lets you reload another selection before export. New recordings also store the starting animation phase of the item and block texture atlases. Packs are not embedded or hashed, and changes made during the original recording are not tracked completely.
+
+## Resource pack compatibility
+
+- **Packed Packs 2.5.0 and Resource Pack Options 26.3.0.** Open the pack screen from the replay editor’s **File** menu and use its regular controls to select a saved profile or change pack options. Flashback applies the resulting selection through Minecraft’s Options screen callback. This lets pack option changes reload even when the selected pack IDs are identical. Pending exports wait for the loading overlay and any queued resource reload to finish.
+- **Pages of Atlas 0.4.1-26.3.** Flashback skips this version’s blanket Iris sampler reservation for programs that have no active atlas-page samplers. The mod still manages its reserved units for programs that sample overflow pages. Verified a three-page item atlas and ordinary terrain with Sodium 0.9.3-beta.1, Iris 1.11.7 and Voxy 0.2.20-beta. The shader fixture ran iterationRP. This fixture used a smaller item-atlas size to exercise paging and did not force terrain or PBR maps onto multiple pages.
+- **Blooming Blocks, Nature X 26.0.1, Weskerson’s Nature and Musgo.** The local test included connected glass, a lit furnace, terrain and an item on an overflow page. Musgo’s tested local copy repaired three malformed wall definitions and the outdated mangrove-root axis variants. Original pack files remain user-supplied.
+- **Polytone 26.3-6.9.0 and Recrafted Early Access 0.2.1.** The original Recrafted build targets 26.2. Its core shaders and legacy Polytone expressions fail on the 26.3 stack. A local asset-only conversion loaded on 26.3 and switched the torch model when the block textures option was changed. Recrafted’s built-in shaders, post-processing and older procedural modifiers require a separate port. No Recrafted files are bundled.
+
+Recorded overlays continue to use the captured UI pixels. Changing the resource pack before export changes the live-rendered world and items. It preserves the appearance already captured in those UI images.
 - **Camera and motion:** records camera and supported camera-mod state, with interpolation for playback. The recorder keeps a camera sample while a paused GUI advances replay time. Export waits briefly for late camera packets and reports missing-sample diagnostics; missing data in older recordings cannot be reconstructed.
 - **Export reliability:** improves progress labels, UI capture ordering and memory management. No GUI export skips the GUI draw without skipping Minecraft's per-frame resource cleanup. Export-owned readback resources are closed and counted in the log.
 - **Entity animation:** EMF's frame-time value is held near zero during synthetic export warm-up frames to avoid advancing certain stateful animations repeatedly. This is a targeted adjustment, not a general solution for all animation or seeking problems.
