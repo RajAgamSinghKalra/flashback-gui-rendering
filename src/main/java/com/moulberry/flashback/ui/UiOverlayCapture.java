@@ -11,10 +11,12 @@ import com.moulberry.flashback.record.Recorder;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.GuiRenderer;
+import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.Iterator;
+import java.lang.ref.WeakReference;
 import java.util.concurrent.locks.LockSupport;
 
 public class UiOverlayCapture {
@@ -55,7 +57,8 @@ public class UiOverlayCapture {
     private static int lastWidth = -1;
     private static int lastHeight = -1;
     private static int lastGuiScale = -1;
-    private static String lastScreenKey = "";
+    private static WeakReference<Screen> lastScreen = new WeakReference<>(null);
+    private static boolean lastScreenVisible;
     private static String lastCursorType = "";
     private static long lastDropWarningNanos = Long.MIN_VALUE;
     private static long lastAbortWarningNanos = Long.MIN_VALUE;
@@ -92,9 +95,9 @@ public class UiOverlayCapture {
         Window window = minecraft.getWindow();
         double windowWidth = Math.max(1, window.getWidth());
         double windowHeight = Math.max(1, window.getHeight());
-        boolean screenVisible = minecraft.gui.screen() != null;
+        Screen screen = minecraft.gui.screen();
+        boolean screenVisible = screen != null;
         String cursorType = screenVisible ? "arrow" : "none";
-        String screenKey = screenVisible ? minecraft.gui.screen().getClass().getName() : "<none>";
         int guiScale = Math.max(1, window.getGuiScale());
         int captureWidth = mainTarget.width;
         int captureHeight = mainTarget.height;
@@ -103,7 +106,7 @@ public class UiOverlayCapture {
 
         if (!screenVisible && !overlayRecorder.capturesHud()) {
             overlayRecorder.recordHudCaptureSkipped();
-            if (overlayRecorder == lastRecorder && !"<none>".equals(lastScreenKey)) {
+            if (overlayRecorder == lastRecorder && lastScreenVisible) {
                 double replayTime = tick + partialTick;
                 long now = System.nanoTime();
                 double sampleReplayTime = nextMonotonicEventTime(replayTime);
@@ -111,12 +114,12 @@ public class UiOverlayCapture {
                 float clearPartialTick = toPartialTick(sampleReplayTime, clearTick);
                 overlayRecorder.recordClearFrame(clearTick, clearPartialTick, sampleReplayTime, captureWidth, captureHeight, guiScale);
                 rememberCapture(new CaptureDecision(true, overlayRecorder, replayTime, sampleReplayTime, now,
-                    captureWidth, captureHeight, guiScale, screenKey, cursorType));
+                    captureWidth, captureHeight, guiScale, null, cursorType));
             }
             return;
         }
 
-        CaptureDecision captureDecision = getCaptureDecision(overlayRecorder, tick, partialTick, captureWidth, captureHeight, guiScale, screenKey, cursorType);
+        CaptureDecision captureDecision = getCaptureDecision(overlayRecorder, tick, partialTick, captureWidth, captureHeight, guiScale, screen, cursorType);
         if (!captureDecision.shouldCapture()) {
             return;
         }
@@ -155,7 +158,7 @@ public class UiOverlayCapture {
     }
 
     private static CaptureDecision getCaptureDecision(UiOverlayRecorder recorder, int tick, float partialTick, int width, int height,
-                                                      int guiScale, String screenKey, String cursorType) {
+                                                      int guiScale, @Nullable Screen screen, String cursorType) {
         int captureFps = Math.max(1, Math.min(60, Flashback.getConfig().recording.uiOverlayCaptureFps));
         double replayTime = tick + partialTick;
         long now = System.nanoTime();
@@ -165,7 +168,7 @@ public class UiOverlayCapture {
         // new recording; resetting here can put old screen frames after a clear.
         boolean resetTimeline = recorder != lastRecorder;
         boolean force = resetTimeline || width != lastWidth || height != lastHeight || guiScale != lastGuiScale ||
-            !screenKey.equals(lastScreenKey) || !cursorType.equals(lastCursorType);
+            (screen != null) != lastScreenVisible || screen != lastScreen.get() || !cursorType.equals(lastCursorType);
 
         double replayInterval = 20.0 / captureFps;
         long wallInterval = 1_000_000_000L / captureFps;
@@ -174,7 +177,7 @@ public class UiOverlayCapture {
         boolean stalledReplayTimeDue = wallTimeDue && replayTime < lastCaptureReplayTime + replayInterval - 0.0001;
 
         if (!force && !replayTimeDue && !stalledReplayTimeDue) {
-            return new CaptureDecision(false, recorder, replayTime, replayTime, now, width, height, guiScale, screenKey, cursorType);
+            return new CaptureDecision(false, recorder, replayTime, replayTime, now, width, height, guiScale, screen, cursorType);
         }
 
         double sampleReplayTime = replayTime;
@@ -185,7 +188,7 @@ public class UiOverlayCapture {
             sampleReplayTime = Math.max(sampleReplayTime, lastCaptureReplayTime + MIN_SAMPLE_TIME_STEP_TICKS);
         }
 
-        return new CaptureDecision(true, recorder, replayTime, sampleReplayTime, now, width, height, guiScale, screenKey, cursorType);
+        return new CaptureDecision(true, recorder, replayTime, sampleReplayTime, now, width, height, guiScale, screen, cursorType);
     }
 
     private static double nextMonotonicEventTime(double replayTime) {
@@ -202,7 +205,10 @@ public class UiOverlayCapture {
         lastWidth = decision.width();
         lastHeight = decision.height();
         lastGuiScale = decision.guiScale();
-        lastScreenKey = decision.screenKey();
+        if (lastScreen.get() != decision.screen()) {
+            lastScreen = new WeakReference<>(decision.screen());
+        }
+        lastScreenVisible = decision.screen() != null;
         lastCursorType = decision.cursorType();
     }
 
@@ -433,7 +439,7 @@ public class UiOverlayCapture {
                                    int blurRadius, DownloadTarget target) {}
 
     private record CaptureDecision(boolean shouldCapture, UiOverlayRecorder recorder, double replayTime, double sampleReplayTime, long captureNanos,
-                                   int width, int height, int guiScale, String screenKey, String cursorType) {}
+                                   int width, int height, int guiScale, @Nullable Screen screen, String cursorType) {}
 
     private static class DownloadTarget {
         private final int width;

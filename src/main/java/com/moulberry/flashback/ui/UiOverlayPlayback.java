@@ -206,27 +206,21 @@ public class UiOverlayPlayback implements AutoCloseable {
             return;
         }
 
-        int destX1 = (int) Math.floor((double) layer.x * target.getWidth() / sourceWidth);
-        int destY1 = (int) Math.floor((double) layer.y * target.getHeight() / sourceHeight);
-        int destX2 = (int) Math.ceil((double) (layer.x + layer.width) * target.getWidth() / sourceWidth);
-        int destY2 = (int) Math.ceil((double) (layer.y + layer.height) * target.getHeight() / sourceHeight);
+        int destX1 = destinationEdge(layer.x, sourceWidth, target.getWidth());
+        int destY1 = destinationEdge(layer.y, sourceHeight, target.getHeight());
+        int destX2 = destinationEdge(layer.x + layer.width, sourceWidth, target.getWidth());
+        int destY2 = destinationEdge(layer.y + layer.height, sourceHeight, target.getHeight());
 
         destX1 = clamp(destX1, 0, target.getWidth());
         destY1 = clamp(destY1, 0, target.getHeight());
         destX2 = clamp(destX2, 0, target.getWidth());
         destY2 = clamp(destY2, 0, target.getHeight());
 
-        int destWidth = destX2 - destX1;
-        int destHeight = destY2 - destY1;
-        if (destWidth <= 0 || destHeight <= 0) {
-            return;
-        }
-
         for (int y = destY1; y < destY2; y++) {
-            int sourceY = (int) ((long) (y - destY1) * source.getHeight() / destHeight);
+            int sourceY = sourcePixel(y, sourceHeight, target.getHeight()) - layer.y;
             sourceY = clamp(sourceY, 0, source.getHeight() - 1);
             for (int x = destX1; x < destX2; x++) {
-                int sourceX = (int) ((long) (x - destX1) * source.getWidth() / destWidth);
+                int sourceX = sourcePixel(x, sourceWidth, target.getWidth()) - layer.x;
                 sourceX = clamp(sourceX, 0, source.getWidth() - 1);
 
                 int sourcePixel = source.getPixel(sourceX, sourceY);
@@ -237,6 +231,16 @@ public class UiOverlayPlayback implements AutoCloseable {
                 target.setPixel(x, y, blend(target.getPixel(x, y), sourcePixel));
             }
         }
+    }
+
+    // Use the same pixel-center mapping for every crop and tile. Rounding the
+    // two tiles at a shared edge in opposite directions alpha-blends that edge twice.
+    private static int destinationEdge(int edge, int sourceSize, int destinationSize) {
+        return (int) Math.ceilDiv(2L * edge * destinationSize - sourceSize, 2L * sourceSize);
+    }
+
+    private static int sourcePixel(int pixel, int sourceSize, int destinationSize) {
+        return (int) ((2L * pixel + 1) * sourceSize / (2L * destinationSize));
     }
 
     private static boolean hasLayer(@Nullable UiOverlayManifest.Layer layer) {

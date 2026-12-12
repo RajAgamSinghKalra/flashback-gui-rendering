@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.25**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.26**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Download the 0.43.6+gui.25 prerelease for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.25-mc26.3)
+[Download the 0.43.6+gui.26 prerelease for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.26-mc26.3)
 
-The 0.43.6+gui.25 build uses Minecraft’s pack-apply callback from the replay editor, waits for resource loading before export, and fixes an Iris sampler allocation conflict with Pages of Atlas. Earlier builds cover camera and interface mods, maps and distant players, environmental effects, audio, and rendering.
+The 0.43.6+gui.26 build tracks screen replacements between containers of the same type and fixes overlapping tile edges when resizing recorded UI. It supports the Group 15 HUD and inventory add-ons through the recorded UI layer. Earlier builds cover resource packs, camera and interface mods, maps and distant players, environmental effects, audio, and rendering.
 
 ## Important distribution notice
 
@@ -42,6 +42,20 @@ Recorded overlays continue to use the captured UI pixels. Changing the resource 
 - **Export reliability:** improves progress labels, UI capture ordering and memory management. No GUI export skips the GUI draw without skipping Minecraft's per-frame resource cleanup. Export-owned readback resources are closed and counted in the log.
 - **Entity animation:** EMF's frame-time value is held near zero during synthetic export warm-up frames to avoid advancing certain stateful animations repeatedly. This is a targeted adjustment, not a general solution for all animation or seeking problems.
 - **Shader safety:** an Iris compatibility path uses conservative CPU compositing for recorded UI and restricts some rendering and camera overrides while shaders are active. This trades some features and export speed for stability; see limitations below.
+
+## Group 15 HUD and inventory
+
+Enable **Record UI Overlay** and **Record Gameplay HUD** before recording. Flashback captures the rendered interface with the active GUI scale, layout, resource packs and animations. Use **No GUI** to omit it from an export. The replay shows captured results without sending inventory, search or tab-selection actions.
+
+| Tested add-on | Recorded UI |
+| --- | --- |
+| Immersive Hotbar 1.4.0.alpha.1-26.3, Raised 6.0.3, Shadow Drop 3.0.4+26.3 | Hotbar selection, offsets and item shadows use the captured HUD and inventory pixels. |
+| Inventory Tabs Next 1.0.1 | Captures the tab strip and the change from one container to another. |
+| Keybind Atlas 3.0.0 | Captures the keyboard search view and the controller page transition. |
+| Mouse Tweaks 2.31 | Captures the visible item distribution from a right-button drag in a flat chest. |
+| Sorted 0.2.0+26.3 | Captures the rearranged inventory and filtered container search results. |
+
+Tested the seven add-ons alongside earlier HUD mods at GUI scales 2 and 3, including backward seeks and 1080p60 exports with and without the recorded GUI. The shader-free run used flat chest panels for the drag test. The iterationRP run used Spatial GUI 1.11.1 and omitted Physics Mod Pro after a native crash in its Iris shadow hook on the full stack. Mouse Tweaks input through a projected panel still needs verification. The projected inventory camera can briefly clip through the avatar. Export frame rate controls video output, while UI motion depends on the samples captured during gameplay.
 
 ## Compatibility work
 
