@@ -191,7 +191,7 @@ public abstract class MixinLevelRenderer {
     @WrapWithCondition(method = "submitEntities", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;submit(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lnet/minecraft/client/renderer/state/level/CameraRenderState;DDDLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;)V"))
     public boolean renderEntity(EntityRenderDispatcher instance, EntityRenderState entityRenderState, CameraRenderState cameraRenderState,
                                 double d, double e, double f, PoseStack poseStack, SubmitNodeCollector submitNodeCollector) {
-        if (!RecordedCameraRenderState.shouldSubmitEntityRenderState(entityRenderState, cameraRenderState.isFirstPerson)) {
+        if (!RecordedCameraRenderState.shouldSubmitEntityRenderState(entityRenderState, cameraRenderState)) {
             return false;
         }
         if (!IrisShaderCompatibility.shouldAllowVisualOverrides("entity render filter")) {

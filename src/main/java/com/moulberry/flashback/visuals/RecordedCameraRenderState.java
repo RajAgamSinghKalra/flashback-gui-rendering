@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
@@ -89,12 +90,8 @@ public class RecordedCameraRenderState {
         return Minecraft.getInstance().getCameraEntity();
     }
 
-    public static boolean shouldSubmitEntityRenderState(EntityRenderState renderState, boolean firstPerson) {
+    public static boolean shouldSubmitEntityRenderState(EntityRenderState renderState, CameraRenderState camera) {
         if (!Flashback.isInReplay()) {
-            return true;
-        }
-
-        if (!firstPerson) {
             return true;
         }
 
@@ -104,6 +101,14 @@ public class RecordedCameraRenderState {
         }
 
         if (!(renderState instanceof AvatarRenderState avatarRenderState) || avatarRenderState.id != cameraEntity.getId()) {
+            return true;
+        }
+
+        // Spatial screens can select third person before the camera has
+        // moved out of the head. A recorded sample can hold that pose until
+        // the next render. Use first-person avatar visibility within the head.
+        if (!camera.isFirstPerson && (viewSample == null
+            || !overlapsAvatarHead(camera, avatarRenderState, cameraEntity))) {
             return true;
         }
 
@@ -117,6 +122,15 @@ public class RecordedCameraRenderState {
         }
 
         return false;
+    }
+
+    private static boolean overlapsAvatarHead(CameraRenderState camera, AvatarRenderState avatar, Entity entity) {
+        double dx = camera.pos.x - avatar.x;
+        double dz = camera.pos.z - avatar.z;
+        double dy = camera.pos.y - avatar.y - entity.getEyeHeight();
+        double scale = entity instanceof LivingEntity living ? living.getScale() : 1.0;
+        double radius = 0.34 * scale;
+        return dx * dx + dz * dz < radius * radius && Math.abs(dy) < 0.28 * scale;
     }
 
     public static void reset() {

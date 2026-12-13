@@ -145,6 +145,8 @@
     "compat.fabric.MixinFabricServerPlayNetworking",
     "compat.fabric.MixinRecipeSyncImpl",
     "compat.iris.MixinIrisSystemTimeUniforms",
+    "compat.iris.MixinIrisPhaseUniform",
+    "compat.iris.MixinIrisPhaseUniformBuilder",
     "compat.iris.MixinIrisGrassriseUniforms",
     "compat.physicsmod.MixinPhysicsReplayClock",
     "compat.menus.MixinDynamicFpsExport",
