@@ -2,6 +2,7 @@ package com.moulberry.flashback.visuals;
 
 import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.compat.CameraModCompatibility;
+import com.moulberry.flashback.editor.ui.ReplayUI;
 import com.moulberry.flashback.packet.FlashbackCameraState;
 import com.moulberry.flashback.playback.ReplayServer;
 import com.moulberry.flashback.state.EditorStateManager;
@@ -173,11 +174,18 @@ public class CameraStateHandler {
         double dz = left.z() - right.z();
         var a = left.renderedView();
         var b = right.renderedView();
-        return (a == null || b == null || a.cinematicTake() == b.cinematicTake() && a.firstPerson() == b.firstPerson())
+        return (a == null || b == null || a.cinematicTake() == b.cinematicTake() && a.firstPerson() == b.firstPerson()
+            && sameCameraDimension(a, b))
             && Objects.equals(left.cameraEntityUuid(), right.cameraEntityUuid())
             && left.cameraType() == right.cameraType() && left.detached() == right.detached()
             && left.compatibilityFlags() == right.compatibilityFlags()
             && dx * dx + dy * dy + dz * dz < 256.0;
+    }
+
+    private static boolean sameCameraDimension(FlashbackCameraState.RenderedView left, FlashbackCameraState.RenderedView right) {
+        var a = left.presentation() == null ? null : left.presentation().dimension();
+        var b = right.presentation() == null ? null : right.presentation().dimension();
+        return a == null || b == null || a.equals(b);
     }
 
     public static void applyCameraType(FlashbackCameraState.Sample sample) {
@@ -350,7 +358,11 @@ public class CameraStateHandler {
         if (Flashback.isExporting()) {
             return !exportCameraKeyframed;
         }
-        return !previewCameraKeyframed;
+        return !previewCameraKeyframed && !isPreviewCameraMoving();
+    }
+
+    public static boolean isPreviewCameraMoving() {
+        return !Flashback.isExporting() && ReplayUI.isActive() && ReplayUI.isMovingCamera();
     }
 
     private static void reset() {

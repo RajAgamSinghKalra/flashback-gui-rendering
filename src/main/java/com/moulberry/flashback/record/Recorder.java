@@ -17,6 +17,7 @@ import com.moulberry.flashback.action.*;
 import com.moulberry.flashback.compat.BobbyUtil;
 import com.moulberry.flashback.compat.CameraModCompatibility;
 import com.moulberry.flashback.compat.CinematicCameraState;
+import com.moulberry.flashback.compat.CameraUnboundReplay;
 import com.moulberry.flashback.compat.CinematicFocusState;
 import com.moulberry.flashback.compat.CinematicMusicState;
 import com.moulberry.flashback.compat.ShoulderCrosshairState;
@@ -391,12 +392,13 @@ public class Recorder {
     private FlashbackCameraState.@Nullable RenderedView lastRenderedCamera;
     private final CinematicMusicState cinematicMusic = new CinematicMusicState();
 
-    public void trackCameraState(Camera camera, CameraRenderState rendered, boolean bobView, float partialTick, float hudPartialTick) {
-        this.trackCameraState(camera, rendered, bobView, partialTick, hudPartialTick, false);
+    public void trackCameraState(Camera camera, CameraRenderState rendered, boolean bobView, float partialTick, float hudPartialTick,
+                                 CameraPresentation.@Nullable FirstPerson firstPerson) {
+        this.trackCameraState(camera, rendered, bobView, partialTick, hudPartialTick, false, firstPerson);
     }
 
     private void trackCameraState(Camera camera, @Nullable CameraRenderState rendered, boolean bobView, float partialTick,
-                                  float hudPartialTick, boolean pausingUiTick) {
+                                  float hudPartialTick, boolean pausingUiTick, CameraPresentation.@Nullable FirstPerson firstPerson) {
         if (this.closeForWriting || this.isPaused || (!pausingUiTick && Minecraft.getInstance().isPaused())) {
             return;
         }
@@ -411,13 +413,16 @@ public class Recorder {
         boolean detached = camera.isDetached();
         if (rendered != null) {
             var cinematic = CinematicCameraState.capture();
+            var unbound = CameraUnboundReplay.capture();
             var presentation = new CameraPresentation(ShoulderCrosshairState.capture(), ZoomCameraState.capture(hudPartialTick),
                 CinematicFocusState.capture(), this.cinematicMusic.capture(sampleTick, partialTick), cinematic.passiveChat(),
-                detached ? ShoulderCameraOpacity.capture(cameraEntity, partialTick) : 1f);
+                detached ? ShoulderCameraOpacity.capture(cameraEntity, partialTick) : 1f, firstPerson,
+                unbound == null ? null : unbound.state(), cameraEntity == null ? null : cameraEntity.level().dimension().identifier());
             var entityState = rendered.entityRenderState;
             this.lastRenderedCamera = new FlashbackCameraState.RenderedView(rendered.yRot, rendered.xRot, rendered.hudFov,
                 entityState.bob, entityState.backwardsInterpolatedWalkDistance, rendered.isFirstPerson && !detached,
-                bobView, cinematic.hideHud(), cinematic.hideHand(), cinematic.letterbox(), cinematic.take(), presentation);
+                bobView, cinematic.hideHud(), cinematic.hideHand() || unbound != null && unbound.hideHands(),
+                cinematic.letterbox(), cinematic.take(), presentation);
         }
         this.cameraStateSamples.add(CameraStateHandler.createSample(
             Mth.clamp(partialTick, 0.0f, 1.0f),
@@ -526,7 +531,7 @@ public class Recorder {
             // UI capture advances the replay clock even while the world is paused.
             // Preserve the stationary camera on the same clock, or playback has a
             // gap for the duration of the open pause screen.
-            this.trackCameraState(minecraft.gameRenderer.mainCamera(), null, false, 0.0f, 0.0f, true);
+            this.trackCameraState(minecraft.gameRenderer.mainCamera(), null, false, 0.0f, 0.0f, true, null);
             this.writeCameraState();
             this.writeCameraModState();
             this.writePlayerAnimations();

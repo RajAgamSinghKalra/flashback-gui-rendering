@@ -4,10 +4,14 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.moulberry.flashback.compat.FlashbackMixinPlugin;
+import com.moulberry.flashback.compat.SharedCameraCrosshair;
 import com.moulberry.flashback.packet.CameraPresentation.Shoulder;
 import com.moulberry.flashback.packet.CameraPresentation.Zoom;
 import com.moulberry.flashback.visuals.RecordedCameraRenderState;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -60,6 +64,25 @@ public abstract class MixinHudCamera {
 
     @WrapMethod(method = "extractCrosshair")
     private void flashback$recordedZoomCrosshair(GuiGraphicsExtractor graphics, DeltaTracker tracker, Operation<Void> original) {
+        var presentation = RecordedCameraRenderState.getPresentation();
+        if (presentation != null && presentation.unbound() != null && presentation.unbound().hideCrosshair()) return;
+        boolean bridge = FlashbackMixinPlugin.usesSharedCrosshair() && SharedCameraCrosshair.shoulderActive();
+        boolean previous = SharedCameraCrosshair.setNativeCrosshair(bridge);
+        try {
+            flashback$drawCrosshair(graphics, tracker, original);
+        } finally {
+            SharedCameraCrosshair.setNativeCrosshair(previous);
+        }
+    }
+
+    @WrapOperation(method = "extractCameraOverlays", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/CameraType;isFirstPerson()Z"), require = 0)
+    private boolean flashback$sharedShoulderScopeOverlay(CameraType camera, Operation<Boolean> original) {
+        return original.call(camera) || FlashbackMixinPlugin.usesSharedCrosshair() && SharedCameraCrosshair.shoulderActive()
+            && Minecraft.getInstance().player != null && Minecraft.getInstance().player.isScoping();
+    }
+
+    private void flashback$drawCrosshair(GuiGraphicsExtractor graphics, DeltaTracker tracker, Operation<Void> original) {
         var presentation = RecordedCameraRenderState.getPresentation();
         var zoom = presentation == null ? null : presentation.zoom();
         if (zoom == null || zoom.hudScale() == 1f || zoom.crosshairAlpha() < 1f) {

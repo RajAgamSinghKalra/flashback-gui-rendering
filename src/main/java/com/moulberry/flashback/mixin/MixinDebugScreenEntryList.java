@@ -1,7 +1,9 @@
 package com.moulberry.flashback.mixin;
 
 import com.moulberry.flashback.Flashback;
+import com.moulberry.flashback.compat.SharedCameraCrosshair;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryList;
+import net.minecraft.client.gui.components.debug.DebugScreenEntries;
 import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.resources.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
@@ -9,6 +11,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -22,6 +25,13 @@ public class MixinDebugScreenEntryList {
      */
 
     @Shadow private Map<Identifier, DebugScreenEntryStatus> allStatuses;
+
+    @Inject(method = "isCurrentlyEnabled", at = @At("HEAD"), cancellable = true)
+    private void flashback$useNativeCameraReticle(Identifier entry, CallbackInfoReturnable<Boolean> cir) {
+        if (DebugScreenEntries.THREE_DIMENSIONAL_CROSSHAIR.equals(entry) && SharedCameraCrosshair.hidesDebugCrosshair()) {
+            cir.setReturnValue(false);
+        }
+    }
 
     @Inject(method = "rebuildCurrentList", at = @At("HEAD"))
     public void rebuildCurrentList(CallbackInfo ci) {

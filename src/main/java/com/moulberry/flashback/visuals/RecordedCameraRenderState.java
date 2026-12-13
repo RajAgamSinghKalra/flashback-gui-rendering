@@ -4,6 +4,7 @@ import com.moulberry.flashback.Flashback;
 import com.moulberry.flashback.compat.CameraModCompatibility;
 import com.moulberry.flashback.packet.FlashbackCameraState;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
@@ -29,6 +30,19 @@ public class RecordedCameraRenderState {
         if (sample == null) return;
         boolean recordedView = CameraStateHandler.shouldUseRecordedView();
         Entity entity = CameraStateHandler.resolveCameraEntity(sample);
+
+        if (CameraStateHandler.isPreviewCameraMoving()) {
+            var minecraft = Minecraft.getInstance();
+            var viewer = minecraft.player;
+            if (viewer != null && minecraft.getCameraEntity() != viewer) {
+                var camera = minecraft.gameRenderer.mainCamera();
+                var position = camera.position();
+                viewer.snapTo(position.x, position.y - viewer.getEyeHeight(), position.z, camera.yRot(), camera.xRot());
+                viewer.getInterpolation().cancel();
+                minecraft.setCameraEntity(viewer);
+                minecraft.options.setCameraType(CameraType.FIRST_PERSON);
+            }
+        }
 
         if (recordedView) {
             viewSample = sample;

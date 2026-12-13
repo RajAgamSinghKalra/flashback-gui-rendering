@@ -5,6 +5,8 @@ import com.moulberry.flashback.visuals.RecordedCameraRenderState;
 import com.moulberry.flashback.visuals.RecordedPlayerAnimation;
 import com.moulberry.flashback.compat.CameraModCompatibility;
 import com.moulberry.flashback.compat.ShoulderCrosshairState;
+import com.moulberry.flashback.compat.CameraUnboundReplay;
+import com.moulberry.flashback.compat.FirstPersonReplay;
 import com.moulberry.flashback.IrisShaderCompatibility;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
@@ -119,14 +121,27 @@ public abstract class MixinGameRenderer {
         if (Flashback.RECORDER != null) {
             var mainCamera = this.minecraft.gameRenderer.mainCamera();
             if (mainCamera.entity() != null) {
+                var firstPerson = mainCamera.entity() instanceof net.minecraft.world.entity.LivingEntity actor
+                    ? FirstPersonReplay.capture(actor, this.gameRenderState.levelRenderState.entityRenderStates,
+                        camera.isFirstPerson && !mainCamera.isDetached()) : null;
                 Flashback.RECORDER.trackCameraState(mainCamera, camera, this.gameRenderState.optionsRenderState.bobView,
-                    tracker.getGameTimeDeltaPartialTick(false), tracker.getGameTimeDeltaPartialTick(true));
+                    tracker.getGameTimeDeltaPartialTick(false), tracker.getGameTimeDeltaPartialTick(true), firstPerson);
             }
         }
         var sample = RecordedCameraRenderState.getViewSample();
         if (sample == null || sample.renderedView() == null || camera.isPanoramicMode) return;
 
         var view = sample.renderedView();
+        if (view.presentation() != null && view.presentation().unbound() != null) {
+            var actor = RecordedCameraRenderState.getEffectiveCameraEntity();
+            if (actor != null) {
+                for (var state : this.gameRenderState.levelRenderState.entityRenderStates) {
+                    if (state instanceof net.minecraft.client.renderer.entity.state.AvatarRenderState avatar && avatar.id == actor.getId()) {
+                        CameraUnboundReplay.restoreOpacity(avatar, view.presentation().unbound());
+                    }
+                }
+            }
+        }
         camera.entityRenderState.bob = view.bob();
         camera.entityRenderState.backwardsInterpolatedWalkDistance = view.walkDistance();
         this.gameRenderState.optionsRenderState.bobView = view.bobView();

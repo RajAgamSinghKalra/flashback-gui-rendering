@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.27**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.28**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Download the 0.43.6+gui.27 prerelease for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.27-mc26.3)
+[Download the 0.43.6+gui.28 prerelease for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.28-mc26.3)
 
-The 0.43.6+gui.27 build fixes a replay camera clipping through the avatar during Spatial GUI transitions and addresses an Iris phase-uniform crash seen with Physics Mod Pro. It includes Group 15 HUD and inventory capture and the fixes for screen replacement and overlay resizing.
+The 0.43.6+gui.28 build adds recorded presentation for Camera Unbound and FirstPerson. It also coordinates the overlapping crosshair hooks when Shoulder Surfing and Camera Unbound are installed together. The Group 15 HUD, camera-clipping, and Iris fixes are included.
 
 ## Important distribution notice
 
@@ -59,6 +59,18 @@ Tested the seven add-ons alongside earlier HUD mods at GUI scales 2 and 3, inclu
 
 The gui.27 retest kept Physics Mod Pro v189e, Iris 1.11.7, Spatial GUI 1.11.1 and custom iterationRP enabled. Ten chest opens completed while recording. Existing recordings benefit from the avatar visibility correction on replay and export. The Iris fix targets the linked program that owns the phase uniform when the driver supports direct program-uniform updates.
 
+## Group 16 camera and first-person body
+
+| Tested add-on | Recorded state |
+| --- | --- |
+| Camera Unbound 0.5.0-beta.32 for 26.3, bundled Crosshair Studio 0.1.0-beta.10 | Reuses the final position, orientation, FOV, and perspective. Captures hand visibility and shoulder avatar opacity. The recorded HUD preserves the reticle and cinematic overlays. |
+| FirstPerson 2.7.3 | Records whether the camera owner submitted a first-person body, the body offset, and arm and hand visibility. FirstPerson supplies the original model and held-item rendering. |
+| Shoulder Surfing Reloaded 5.3.1 | Route the overlapping crosshair hooks through a shared draw path. An active Shoulder Surfing view takes precedence during live capture. Recorded camera and editor camera modes use their own poses. |
+
+Enable **Record UI Overlay** and **Record Gameplay HUD** for custom reticles and HUD effects. Make a new recording for the added avatar and camera presentation data. Older recordings still replay with their saved camera tracks. Loading both camera mods requires that their supported versions be installed separately. The integration exercises a shoulder swap, zoom, bow aim, riding, a wall near the camera, and a dimension transition. Other Camera Unbound presets, boss scenes, and multiplayer need additional coverage.
+
+Verified on Minecraft 26.3 with Fabric Loader 0.20.1, Fabric API 0.169.0+26.3, Java 25, Iris 1.11.7 and Sodium 0.9.2. Regression runs used Do a Barrel Roll 3.8.5+26.3, Shoulder Surfing Reloaded 5.3.1, Ok Zoomer 19.0.0-beta.3 and Ji AFK Cinematic 2.4.0. The camera suite included paused and backward seeks, the editor free camera and keyframes, and 1080p60 video exports with shaders off and with the local iterationRP edit.
+
 ## Compatibility work
 
 The table describes what each integration does and what was tested. Install the corresponding mods and packs separately.
@@ -84,7 +96,7 @@ The table describes what each integration does and what was tested. Install the 
 | AmbientEnvironment | Playback uses the installed mod's position-dependent grass and water color resolvers. | Runtime uses the active biome data and packs. |
 | Weather Glass 0.6.0 | Stores window frost coverage, condensation and wipe masks, cleared dust surfaces, and arm sway independently of the video. | Keep the original Weather Glass settings for matching materials and texture sizes. |
 | Ji AFK Cinematic | Records camera paths, cuts, HUD and hand visibility, letterbox, passive-chat visibility, focus parameters when available, and the resolved soundtrack and its timing. | Shots and stereo soundtrack verified through export, including a shot reframed with editor keyframes and a rewind before the soundtrack. Ji's installed Fabric 26.3 release ships with live optical focus compiled off. A controlled replay sample exercised native focus preview and export with iterationRP. |
-| First-person Model, Real Camera | Optional detection and camera compatibility adapters. | Not validated end to end in the recent tests. |
+| FirstPerson, Real Camera | FirstPerson uses the recorded body and hand presentation described above. Real Camera retains its existing optional adapter. | FirstPerson replay and export were exercised. Real Camera still needs current end-to-end tests. |
 | Entity Model Features (EMF), Entity Texture Features (ETF), EMF Compat Core | EMF warm-up timing adjustment; entity models and textures use the active client resource system. | Tested together in a limited isolated scene; animation, seeking, variants and armor need broader tests. |
 | 3D Skin Layers, Capes, WaveyCapes, Elytra Physics | Replay retries failed 3D skin mesh lookups; local file skin overrides preserve cape and elytra textures; WaveyCapes wind uses replay time and an initial phase in new recordings; backward seeks reset stale Elytra Physics cloak inertia. | Experimental; appearance, physics, seeking, shader exports and multiplayer need further testing. Existing recordings have no recorded wind phase. Cape and elytra simulation state and third-party cape textures are not recorded, so exact 1:1 playback is not guaranteed. |
 | Punchy 3.2 | Submits first-person hands for the recorded avatar, including the Iris hand pass. New replays sample the arm and held-item rig transforms. | First-person rendering and held-item motion exercised in isolated exports. |

@@ -13,7 +13,7 @@ import java.util.UUID;
 public record FlashbackCameraState(int version, List<Sample> samples) implements CustomPacketPayload {
     public static final Type<FlashbackCameraState> TYPE = new Type<>(Flashback.createIdentifier("camera_state"));
     private static final int VERSIONED_SENTINEL = -1;
-    private static final int VERSION = 8;
+    private static final int VERSION = 9;
 
     public static final StreamCodec<FriendlyByteBuf, FlashbackCameraState> STREAM_CODEC = new CameraStateStreamCodec();
 
