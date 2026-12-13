@@ -2,6 +2,7 @@ package com.moulberry.flashback.compat;
 
 import com.mojang.authlib.GameProfile;
 import com.moulberry.flashback.visuals.RecordedPlayerAnimation;
+import com.moulberry.flashback.visuals.RecordedPlayerAnimation.Track;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
@@ -46,6 +47,12 @@ public final class PunchyReplayPlayer extends LocalPlayer {
 
     public AbstractClientPlayer actor() {
         return actor;
+    }
+
+    public boolean usesRecordedPunchyHand(HumanoidArm side) {
+        var arm = side == HumanoidArm.LEFT ? Track.LEFT_ARM : Track.RIGHT_ARM;
+        var item = side == HumanoidArm.LEFT ? Track.LEFT_ITEM : Track.RIGHT_ITEM;
+        return RecordedPlayerAnimation.hasPose(actor, arm) || RecordedPlayerAnimation.hasPose(actor, item);
     }
 
     @Override public GameProfile getGameProfile() { return actor == null ? super.getGameProfile() : actor.getGameProfile(); }

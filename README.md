@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.28**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.29**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Download the 0.43.6+gui.28 prerelease for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.28-mc26.3)
+[Read the 0.43.6+gui.29 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.29-mc26.3)
 
-The 0.43.6+gui.28 build adds recorded presentation for Camera Unbound and FirstPerson. It also coordinates the overlapping crosshair hooks when Shoulder Surfing and Camera Unbound are installed together. The Group 15 HUD, camera-clipping, and Iris fixes are included.
+The 0.43.6+gui.29 build adds replay animation tracks for Better Combat, Better Animations Collection, Cat Fighting, Reactions, and Fox Refreshed for Fresh Animations. It includes the previous camera, avatar, HUD and Iris fixes.
 
 ## Important distribution notice
 
@@ -20,10 +20,10 @@ Flashback is copyright Moulberry. Its [license](LICENSE.md) says **“Do not red
 
 1. Use Minecraft **26.3** on Fabric with a compatible Fabric API and Java runtime. This release was tested with Fabric Loader **0.20.1**, Fabric API **0.169.0+26.3**, and **Java 25**.
 2. Back up your profile and replays. Close Minecraft.
-3. Download the JAR from [Releases](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases) and put it in the profile's `mods` folder. Remove or disable any other Flashback JAR first: both use the same `flashback` mod ID and cannot be loaded together.
+3. Check out `v0.43.6-gui.29-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.29.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
 4. Launch the game and enable **Record UI Overlay** in Flashback's recording settings if it is not already enabled. New recordings must contain overlay data for interfaces to appear later.
 
-The release file is an **unofficial build**, not a download from the upstream creator. It does not include resource packs, shader packs or other mods.
+The prerelease documents the source revision and the tested configuration. The local build is unofficial. Install the add-ons and packs separately.
 
 ## What this build adds
 
@@ -70,6 +70,22 @@ The gui.27 retest kept Physics Mod Pro v189e, Iris 1.11.7, Spatial GUI 1.11.1 an
 Enable **Record UI Overlay** and **Record Gameplay HUD** for custom reticles and HUD effects. Make a new recording for the added avatar and camera presentation data. Older recordings still replay with their saved camera tracks. Loading both camera mods requires that their supported versions be installed separately. The integration exercises a shoulder swap, zoom, bow aim, riding, a wall near the camera, and a dimension transition. Other Camera Unbound presets, boss scenes, and multiplayer need additional coverage.
 
 Verified on Minecraft 26.3 with Fabric Loader 0.20.1, Fabric API 0.169.0+26.3, Java 25, Iris 1.11.7 and Sodium 0.9.2. Regression runs used Do a Barrel Roll 3.8.5+26.3, Shoulder Surfing Reloaded 5.3.1, Ok Zoomer 19.0.0-beta.3 and Ji AFK Cinematic 2.4.0. The camera suite included paused and backward seeks, the editor free camera and keyframes, and 1080p60 video exports with shaders off and with the local iterationRP edit.
+
+## Group 17 animation, combat and expressions
+
+| Add-on | Replay state |
+| --- | --- |
+| Better Combat 3.2.2 | Restores recorded attack clips, hand selection, combo timing, interruptions, and the camera owner's first-person animation transition. With Punchy, playback uses the recorded renderer and held-item pose. |
+| Better Animations Collection 26.3.0 | Restores ambient sound animation timing, slime walk and squish input, and squid motion. The mod evaluates the rest of its model animation from replayed entity state. |
+| Cat Fighting 1.2.2 | Stores each cat's arch, fight and squash pose amounts together with their animation clock. |
+| Reactions 0.9.3 | Stores eyelid and gaze choices, eyebrow and emissive eye states, and action and advancement reaction state. Keep your Reactions skin and face configuration available during playback. |
+| Fox Refreshed FA V1 and Fresh Animations 1.11.2 | Restores the captured fox model-part pose for the same fox model. Put Fox Refreshed above Fresh Animations and accept Minecraft's older-pack prompt if it appears. |
+
+Make a new recording to collect these animation tracks. Use Player Animation Library 1.2.7 and Cloth Config 26.3.161 for the tested Better Combat stack. Better Animations Collection was paired with Puzzles Lib 26.3.19 and Forge Config API Port 26.3.1. All add-ons and packs are installed separately.
+
+The five integrations were tested individually and together. A combined recording passed repeated paused and backward seeks, including combat interruption, and exported at 1080p60 with shaders off and with iterationRP on Iris 1.11.7. Frame review confirmed the held sword follows the recorded first-person swing with Punchy in both exports.
+
+Coverage uses local singleplayer with the tested versions and configurations. Other combat animation packs, multiplayer timing, and custom remote-player face settings need further testing.
 
 ## Compatibility work
 

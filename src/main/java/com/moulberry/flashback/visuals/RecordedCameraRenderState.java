@@ -130,7 +130,8 @@ public class RecordedCameraRenderState {
             return false;
         }
 
-        if (CameraModCompatibility.isFirstPersonModelCameraRenderState(renderState)) {
+        if (CameraModCompatibility.isFirstPersonModelCameraRenderState(renderState)
+            || com.moulberry.flashback.compat.BetterCombatReplay.isCameraModel(avatarRenderState)) {
             cameraEntitySubmitCount += 1;
             return cameraEntitySubmitCount == 1;
         }

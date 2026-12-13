@@ -5,6 +5,7 @@ import com.moulberry.flashback.packet.FlashbackCameraState;
 import com.moulberry.flashback.packet.FlashbackCameraModState;
 import com.moulberry.flashback.playback.PlayableChunk;
 import com.moulberry.flashback.visuals.RecordedPlayerAnimation;
+import com.moulberry.flashback.visuals.RecordedEntityAnimation;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.RegistryAccess;
 
@@ -14,6 +15,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.NavigableMap;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
@@ -44,17 +47,21 @@ public final class ReplayCameraTracks {
         var camera = new ArrayList<FlashbackCameraState.Sample>();
         var mods = new ArrayList<FlashbackCameraModState.Sample>();
         var animation = animationLists();
+        Map<RecordedEntityAnimation.Key, List<RecordedEntityAnimation.Sample>> entities = new HashMap<>();
         for (var future : List.of(previousChunk, currentChunk, nextChunk)) {
             var track = future.join();
             camera.addAll(track.camera());
             mods.addAll(track.mods());
             for (int i = 0; i < animation.size(); i++) animation.get(i).addAll(track.playerAnimations().get(i));
+            track.entityAnimations.forEach((key, samples) -> entities.computeIfAbsent(key, ignored -> new ArrayList<>()).addAll(samples));
         }
         chunks.keySet().removeIf(key -> !key.equals(start) && !key.equals(previous) && !key.equals(next));
         camera.sort(Comparator.comparingDouble(FlashbackCameraState.Sample::sampleTime));
         mods.sort(Comparator.comparingDouble(FlashbackCameraModState.Sample::sampleTime));
         for (var samples : animation) samples.sort(Comparator.comparingDouble(RecordedPlayerAnimation.Sample::time));
-        window = new Window(List.copyOf(camera), List.copyOf(mods), freeze(animation));
+        entities.replaceAll((key, samples) -> samples.stream()
+            .sorted(Comparator.comparingDouble(RecordedEntityAnimation.Sample::time)).toList());
+        window = new Window(List.copyOf(camera), List.copyOf(mods), freeze(animation), Map.copyOf(entities));
         windowStart = start;
         chunk(next == null ? null : paths.higherKey(next));
         return window;
@@ -73,8 +80,12 @@ public final class ReplayCameraTracks {
                 var camera = new ArrayList<FlashbackCameraState.Sample>();
                 var mods = new ArrayList<FlashbackCameraModState.Sample>();
                 var animation = animationLists();
-                new ReplayReader(bytes, RegistryAccess.EMPTY).readCameraTracks(start, camera, mods, animation);
-                return new Window(List.copyOf(camera), List.copyOf(mods), freeze(animation));
+                var samples = new ArrayList<RecordedEntityAnimation.Sample>();
+                new ReplayReader(bytes, RegistryAccess.EMPTY).readCameraTracks(start, camera, mods, animation, samples);
+                Map<RecordedEntityAnimation.Key, List<RecordedEntityAnimation.Sample>> entities = new HashMap<>();
+                for (var sample : samples) entities.computeIfAbsent(sample.key(), ignored -> new ArrayList<>()).add(sample);
+                entities.replaceAll((key, values) -> List.copyOf(values));
+                return new Window(List.copyOf(camera), List.copyOf(mods), freeze(animation), Map.copyOf(entities));
             } finally {
                 bytes.release();
             }
@@ -106,7 +117,8 @@ public final class ReplayCameraTracks {
     }
 
     public record Window(List<FlashbackCameraState.Sample> camera, List<FlashbackCameraModState.Sample> mods,
-                         List<List<RecordedPlayerAnimation.Sample>> playerAnimations) {
-        public static final Window EMPTY = new Window(List.of(), List.of(), freeze(animationLists()));
+                         List<List<RecordedPlayerAnimation.Sample>> playerAnimations,
+                         Map<RecordedEntityAnimation.Key, List<RecordedEntityAnimation.Sample>> entityAnimations) {
+        public static final Window EMPTY = new Window(List.of(), List.of(), freeze(animationLists()), Map.of());
     }
 }

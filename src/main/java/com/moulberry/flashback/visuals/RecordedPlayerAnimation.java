@@ -170,6 +170,18 @@ public final class RecordedPlayerAnimation {
         return true;
     }
 
+    public static boolean hasPose(Entity actor, Track track) {
+        var server = Flashback.getReplayServer();
+        if (server == null) return false;
+        double time = CameraStateHandler.currentReplaySampleTime(0);
+        var samples = server.getCameraTracks(time).playerAnimations().get(track.ordinal());
+        int index = ReplayCameraTracks.upperBound(samples, time - 1.0, Sample::time);
+        while (index < samples.size() && samples.get(index).time <= time + 1.0) {
+            if (samples.get(index++).actor.equals(actor.getUUID())) return true;
+        }
+        return false;
+    }
+
     private static void store(ModelPart part, float[] values, int i) {
         values[i] = part.x;
         values[i + 1] = part.y;

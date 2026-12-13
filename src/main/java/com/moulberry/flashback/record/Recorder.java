@@ -37,6 +37,7 @@ import com.moulberry.flashback.ui.UiOverlayCapture;
 import com.moulberry.flashback.ui.UiOverlayRecorder;
 import com.moulberry.flashback.visuals.CameraStateHandler;
 import com.moulberry.flashback.action.ActionPlayerAnimation;
+import com.moulberry.flashback.action.ActionEntityAnimation;
 import com.moulberry.flashback.action.ActionChestLidSnapshot;
 import com.moulberry.flashback.compat.ReplayHorizon;
 import com.moulberry.flashback.compat.ReplayEnvironment;
@@ -45,6 +46,7 @@ import com.moulberry.flashback.compat.ReplayMapVolumes;
 import com.moulberry.flashback.packet.FlashbackResetWorldOverlays;
 import com.moulberry.flashback.playback.ReplayServer;
 import com.moulberry.flashback.visuals.RecordedPlayerAnimation;
+import com.moulberry.flashback.visuals.RecordedEntityAnimation;
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.fabric.api.networking.v1.context.PacketContext;
@@ -333,6 +335,8 @@ public class Recorder {
     private final List<FlashbackCameraModState.Sample> cameraModStateSamples = new ArrayList<>();
     private final List<RecordedPlayerAnimation.Sample> playerAnimationSamples = new ArrayList<>();
     private final double[] lastPlayerAnimationTimes = new double[RecordedPlayerAnimation.Track.values().length];
+    private final Map<RecordedEntityAnimation.Key, Double> lastEntityAnimationTimes = new HashMap<>();
+    private final List<RecordedEntityAnimation.Sample> entityAnimationSamples = new ArrayList<>();
     private double lastCameraStateSampleTick = -1.0;
 
     public void trackPartialPosition(Entity entity, float partialTick) {
@@ -484,6 +488,7 @@ public class Recorder {
             this.writeCameraState();
             this.writeCameraModState();
             this.writePlayerAnimations();
+            this.writeEntityAnimations();
             this.writeSoundscape(minecraft.level);
             var physicsItems = com.moulberry.flashback.compat.ReplayPhysics.captureItems(minecraft.level, false);
             if (physicsItems != null) {
@@ -535,6 +540,7 @@ public class Recorder {
             this.writeCameraState();
             this.writeCameraModState();
             this.writePlayerAnimations();
+            this.writeEntityAnimations();
             this.writeSoundscape(minecraft.level);
             wroteNewTick = true;
             this.asyncReplaySaver.submit(writer -> writer.startAndFinishAction(ActionNextTick.INSTANCE));
@@ -676,6 +682,34 @@ public class Recorder {
 
     public void addPlayerAnimationSample(RecordedPlayerAnimation.Sample sample) {
         this.playerAnimationSamples.add(sample);
+    }
+
+    public double reserveEntityAnimationSample(RecordedEntityAnimation.Key key, float partialTick, boolean event) {
+        if (this.closeForWriting || this.isPaused || Minecraft.getInstance().isPaused()) return Double.NaN;
+        double time = this.writtenTicks + 1.0 + Mth.clamp(partialTick, 0.0f, 1.0f);
+        if (!Double.isFinite(time)) return Double.NaN;
+        double previous = this.lastEntityAnimationTimes.getOrDefault(key, Double.NEGATIVE_INFINITY);
+        if (!event && time - previous < 20.0 / 60.0 - 0.00001) return Double.NaN;
+        this.lastEntityAnimationTimes.put(key, time);
+        return time;
+    }
+
+    public void addEntityAnimationSample(RecordedEntityAnimation.Sample sample) {
+        this.entityAnimationSamples.add(sample);
+    }
+
+    private void writeEntityAnimations() {
+        if (this.entityAnimationSamples.isEmpty()) return;
+        var samples = List.copyOf(this.entityAnimationSamples);
+        this.entityAnimationSamples.clear();
+        if (this.lastEntityAnimationTimes.size() > 4096) {
+            this.lastEntityAnimationTimes.values().removeIf(time -> time < this.writtenTicks - 40);
+        }
+        this.asyncReplaySaver.submit(writer -> {
+            writer.startAction(ActionEntityAnimation.INSTANCE);
+            for (var sample : samples) sample.write(writer.friendlyByteBuf());
+            writer.finishAction(ActionEntityAnimation.INSTANCE);
+        });
     }
 
     private void writePlayerAnimations() {

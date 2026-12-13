@@ -107,6 +107,7 @@ public abstract class MixinGameRenderer {
 
         float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
         RecordedCameraRenderState.beginRenderFrame(partialTick);
+        com.moulberry.flashback.compat.BetterCombatReplay.apply(this.minecraft, partialTick);
         var presentation = RecordedCameraRenderState.getPresentation();
         if (presentation != null && presentation.shoulder() != null) {
             ShoulderCrosshairState.restore(presentation.shoulder());
@@ -120,6 +121,9 @@ public abstract class MixinGameRenderer {
 
         if (Flashback.RECORDER != null) {
             var mainCamera = this.minecraft.gameRenderer.mainCamera();
+            if (mainCamera.entity() instanceof net.minecraft.client.player.AbstractClientPlayer actor) {
+                com.moulberry.flashback.compat.BetterCombatReplay.captureFirstPerson(actor);
+            }
             if (mainCamera.entity() != null) {
                 var firstPerson = mainCamera.entity() instanceof net.minecraft.world.entity.LivingEntity actor
                     ? FirstPersonReplay.capture(actor, this.gameRenderState.levelRenderState.entityRenderStates,

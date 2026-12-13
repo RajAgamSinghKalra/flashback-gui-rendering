@@ -3,9 +3,11 @@ package com.moulberry.flashback.mixin.playback;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.moulberry.flashback.visuals.RecordedPlayerAnimation;
+import com.moulberry.flashback.compat.FoxReplayPose;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.entity.state.FoxRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -17,6 +19,8 @@ public abstract class MixinModelFeatureRenderer {
         original.call(model, state);
         if ((Model<?>)model instanceof PlayerModel player && state instanceof AvatarRenderState avatar) {
             RecordedPlayerAnimation.body(player, avatar, true);
+        } else if (state instanceof FoxRenderState fox) {
+            FoxReplayPose.apply(model.root(), fox);
         }
     }
 }

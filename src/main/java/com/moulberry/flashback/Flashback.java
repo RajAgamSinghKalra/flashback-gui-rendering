@@ -452,6 +452,7 @@ public class Flashback implements ModInitializer, ClientModInitializer {
         ActionRegistry.register(ActionCameraState.INSTANCE);
         ActionRegistry.register(ActionCameraModState.INSTANCE);
         ActionRegistry.register(com.moulberry.flashback.action.ActionPlayerAnimation.INSTANCE);
+        ActionRegistry.register(com.moulberry.flashback.action.ActionEntityAnimation.INSTANCE);
         ActionRegistry.register(ActionChestLidSnapshot.INSTANCE);
         ActionRegistry.register(com.moulberry.flashback.action.ActionSoundscape.INSTANCE);
 
