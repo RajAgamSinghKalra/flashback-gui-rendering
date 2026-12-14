@@ -634,6 +634,7 @@ public class ReplayGamePacketHandler implements ClientGamePacketListener {
 
         var chunkData = levelChunkWithLightPacket.chunkData();
 
+        this.replayServer.offgrid.onChunkData(this.level().dimension(), chunk.getPos().pack());
         chunk.replaceWithPacketData(x, z, chunkData);
 
         var lightData = levelChunkWithLightPacket.lightData();

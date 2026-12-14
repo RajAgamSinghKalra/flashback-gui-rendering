@@ -6,17 +6,16 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacketData;
-import net.minecraft.world.level.block.entity.BlockEntityType;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Map;
 
 public class CachedChunkPacket {
     private static final VarHandle LONG_ARRAY = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.nativeOrder());
@@ -71,28 +70,34 @@ public class CachedChunkPacket {
 
         FriendlyByteBuf frenBuffer = new FriendlyByteBuf(Unpooled.buffer());
 
-        ClientboundLightUpdatePacketData.STREAM_CODEC.encode(frenBuffer, packet.lightData);
-        digest.update(frenBuffer.array(), 0, frenBuffer.writerIndex());
-        frenBuffer.resetWriterIndex();
+        try {
+            ClientboundLightUpdatePacketData.STREAM_CODEC.encode(frenBuffer, packet.lightData);
+            digest.update(frenBuffer.array(), 0, frenBuffer.writerIndex());
+            frenBuffer.clear();
 
-        digest.update(frenBuffer.array(), 0, frenBuffer.writerIndex());
-        frenBuffer.resetWriterIndex();
-
-        // Sort to ensure stable ordering
-        var copy = new ArrayList<>(packet.chunkData().blockEntitiesData);
-        copy.sort(Comparator.comparingInt(a -> (a.y() << 8) | a.packedXZ()));
-
-        for (ClientboundLevelChunkPacketData.BlockEntityInfo blockEntitiesData : copy) {
-            digest.update(blockEntitiesData.packedXZ());
-            digest.update(intToByteArray(blockEntitiesData.y()));
-            digest.update(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(blockEntitiesData.type()).toString().getBytes(StandardCharsets.UTF_8));
-            if (blockEntitiesData.tag().isPresent()) {
-                frenBuffer.writeNbt(blockEntitiesData.tag().get());
-                digest.update(frenBuffer.array(), 0, frenBuffer.writerIndex());
-                frenBuffer.resetWriterIndex();
-            } else {
-                digest.update("NO_TAG".getBytes(StandardCharsets.UTF_8));
+            var heightmaps = new ArrayList<>(packet.chunkData().getHeightmaps().entrySet());
+            heightmaps.sort(Map.Entry.comparingByKey());
+            frenBuffer.writeVarInt(heightmaps.size());
+            for (var entry : heightmaps) {
+                frenBuffer.writeVarInt(entry.getKey().ordinal());
+                frenBuffer.writeLongArray(entry.getValue());
             }
+            digest.update(frenBuffer.array(), 0, frenBuffer.writerIndex());
+            frenBuffer.clear();
+
+            var entities = new ArrayList<>(packet.chunkData().blockEntitiesData);
+            entities.sort(Comparator.comparingInt(a -> (a.y() << 8) | a.packedXZ()));
+            for (ClientboundLevelChunkPacketData.BlockEntityInfo info : entities) {
+                frenBuffer.writeByte(info.packedXZ());
+                frenBuffer.writeInt(info.y());
+                frenBuffer.writeUtf(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(info.type()).toString());
+                frenBuffer.writeBoolean(info.tag().isPresent());
+                info.tag().ifPresent(frenBuffer::writeNbt);
+                digest.update(frenBuffer.array(), 0, frenBuffer.writerIndex());
+                frenBuffer.clear();
+            }
+        } finally {
+            frenBuffer.release();
         }
 
         return digest.digest();

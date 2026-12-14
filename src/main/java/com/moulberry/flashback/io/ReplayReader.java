@@ -136,6 +136,7 @@ public class ReplayReader {
 
         replayServer.isProcessingSnapshot = true;
         replayServer.customPacketsInSnapshot.clear();
+        replayServer.offgrid.clear();
 
         while (this.friendlyByteBuf.readerIndex() < this.replayActionsOffset) {
             int id = this.friendlyByteBuf.readVarInt();

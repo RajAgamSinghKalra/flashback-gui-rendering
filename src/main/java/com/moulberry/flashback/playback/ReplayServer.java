@@ -135,6 +135,7 @@ public class ReplayServer extends IntegratedServer {
     public volatile int jumpToTick = -1;
     private volatile int seekGeneration;
     public volatile boolean replayPaused = true;
+    private volatile @Nullable Vec3 exportChunkView;
     public AtomicBoolean forceApplyKeyframes = new AtomicBoolean(false);
     public AtomicBoolean sendFinishedServerTick = new AtomicBoolean(false);
     private volatile float desiredTickRate = 20.0f;
@@ -164,6 +165,7 @@ public class ReplayServer extends IntegratedServer {
     private final List<ReplayPlayer> replayViewers = new ArrayList<>();
     public boolean followLocalPlayerNextTickIfWrongDimension = false;
     public boolean isProcessingSnapshot = false;
+    public final com.moulberry.flashback.compat.ReplayOffgrid offgrid = new com.moulberry.flashback.compat.ReplayOffgrid();
     public List<FlashbackRawCustomPayload> customPacketsInSnapshot = new ArrayList<>();
     private boolean processedSnapshot = false;
     final ReplayChestLids chestLids = new ReplayChestLids();
@@ -478,6 +480,10 @@ public class ReplayServer extends IntegratedServer {
         return this.seekGeneration;
     }
 
+    public void setExportChunkView(@Nullable Vec3 position) {
+        this.exportChunkView = position;
+    }
+
     public float getDesiredTickRate(boolean manual) {
         if (manual) {
             return this.desiredTickRateManual;
@@ -740,6 +746,9 @@ public class ReplayServer extends IntegratedServer {
                 this.ignoredCustomPayloads.setFromConfigString(Flashback.getConfig().advanced.ignoredCustomPayloads);
                 if (this.ignoredCustomPayloads.isIgnored(id)) {
                     return;
+                }
+                if (com.moulberry.flashback.compat.ReplayOffgrid.loaded() && id.getNamespace().equals("offgrid")) {
+                    this.offgrid.accept(this.gamePacketHandler.level().dimension(), custom.payload());
                 }
 
                 friendlyByteBuf.readerIndex(start);
@@ -1069,6 +1078,7 @@ public class ReplayServer extends IntegratedServer {
         }
 
         this.tryFollowLocalPlayer();
+        this.updateExportChunkView();
 
         // Update first person data
         for (ReplayPlayer replayViewer : this.replayViewers) {
@@ -1667,6 +1677,25 @@ public class ReplayServer extends IntegratedServer {
         }
 
         this.followLocalPlayerNextTickIfWrongDimension = false;
+    }
+
+    private void updateExportChunkView() {
+        Vec3 position = this.exportChunkView;
+        if (position == null || Flashback.EXPORT_JOB == null || this.spawnLevel == null) return;
+        ServerLevel level = this.getLevel(this.spawnLevel);
+        if (level == null) return;
+        ChunkPos target = ChunkPos.containing(BlockPos.containing(position));
+        int threshold = Math.max(1, this.getPlayerList().getViewDistance() - 2);
+        for (ReplayPlayer viewer : this.getReplayViewers()) {
+            ChunkPos current = viewer.chunkPosition();
+            if (viewer.level() == level && Math.max(Math.abs(current.x() - target.x()), Math.abs(current.z() - target.z())) < threshold) {
+                continue;
+            }
+            viewer.teleportTo(level, position.x, position.y, position.z, Set.of(), viewer.getYRot(), viewer.getXRot(), false);
+            level.getChunkSource().move(viewer);
+            level.getChunkSource().move(viewer);
+            viewer.connection.chunkSender.sendNextChunks(viewer);
+        }
     }
 
     @Override

@@ -89,6 +89,15 @@ public class CameraStateHandler {
         return getInterpolatedSample(replay.getReplayTick(), 0f);
     }
 
+    public static @Nullable net.minecraft.world.phys.Vec3 getRecordedViewPosition(double time) {
+        var sample = getInterpolatedSample(time, 0f);
+        if (sample == null || !Double.isFinite(sample.x()) || !Double.isFinite(sample.y()) || !Double.isFinite(sample.z())
+            || Math.abs(sample.x()) >= 30_000_000 || Math.abs(sample.z()) >= 30_000_000 || Math.abs(sample.y()) >= 20_000_000) {
+            return null;
+        }
+        return new net.minecraft.world.phys.Vec3(sample.x(), sample.y(), sample.z());
+    }
+
     private static @Nullable FlashbackCameraState.Sample getInterpolatedSample(double sampleTime, float partialTick) {
 
         var server = Flashback.getReplayServer();

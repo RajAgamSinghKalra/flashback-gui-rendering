@@ -1693,6 +1693,9 @@ public class Recorder {
     public void writeCustomSnapshot(Consumer<Packet<? super ClientGamePacketListener>> consumer) {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) return;
+        if (com.moulberry.flashback.compat.ReplayOffgrid.loaded()) {
+            com.moulberry.flashback.compat.ReplayOffgrid.writeSnapshot(level, payload -> consumer.accept(new ClientboundCustomPayloadPacket(payload)));
+        }
         if (ReplayMapVolumes.loaded() || ReplayHorizon.loaded()) {
             consumer.accept(new ClientboundCustomPayloadPacket(FlashbackResetWorldOverlays.INSTANCE));
             ReplayMapVolumes.writeSnapshot(level, payload -> consumer.accept(new ClientboundCustomPayloadPacket(payload)));

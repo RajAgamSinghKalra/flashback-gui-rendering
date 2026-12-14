@@ -23,6 +23,9 @@ import com.moulberry.flashback.editor.ui.windows.ExportDoneWindow;
 import com.moulberry.flashback.exporting.taskbar.TaskbarManager;
 import com.moulberry.flashback.ext.WindowExt;
 import com.moulberry.flashback.keyframe.change.KeyframeChangeTickrate;
+import com.moulberry.flashback.keyframe.change.KeyframeChangeCameraPosition;
+import com.moulberry.flashback.keyframe.change.KeyframeChangeCameraPositionOrbit;
+import com.moulberry.flashback.keyframe.change.KeyframeChangeTrackEntity;
 import com.moulberry.flashback.keyframe.handler.KeyframeHandler;
 import com.moulberry.flashback.keyframe.handler.MinecraftKeyframeHandler;
 import com.moulberry.flashback.keyframe.handler.TickrateKeyframeCapture;
@@ -133,6 +136,9 @@ public class ExportJob {
     private double currentTickDouble = 0.0;
     private double currentClientTickDouble;
     private boolean preparingSimulation;
+    private boolean trackRecordedChunkView;
+    private Vec3 lastRecordedChunkView;
+    private boolean warmRecordedChunkView;
     private int panoramaFace = -1;
 
     public int getPanoramaFace() {
@@ -340,6 +346,7 @@ public class ExportJob {
             SystemToast.add(Minecraft.getInstance().gui.toastManager(), FlashbackSystemToasts.EXPORT_FAILED,
                 Component.literal("Flashback export failed"), Component.literal(detail));
         } finally {
+            replayServer.setExportChunkView(null);
             this.running = false;
             com.moulberry.flashback.compat.ReplayMenuCompatibility.refreshBackgroundMode();
             this.panoramaFace = -1;
@@ -523,6 +530,11 @@ public class ExportJob {
             int additionalDummyFrames = this.extraDummyFrames;
             if (tickIndex == 0) {
                 additionalDummyFrames = Math.max(this.extraDummyFrames, 60);
+            }
+            if (this.warmRecordedChunkView) {
+                // Render the same replay tick while the renderer uploads meshes for the new view.
+                additionalDummyFrames = Math.max(additionalDummyFrames, 24);
+                this.warmRecordedChunkView = false;
             }
             while (mc.gui.overlay() != null || mc.gui.screen() != null || additionalDummyFrames > 0) {
                 boolean overlayOrScreen = mc.gui.overlay() != null || mc.gui.screen() != null;
@@ -762,6 +774,18 @@ public class ExportJob {
     private void setup(ReplayServer replayServer) {
         Minecraft minecraft = Minecraft.getInstance();
 
+        var editor = this.settings.editorState();
+        long stamp = editor.acquireRead();
+        try {
+            this.trackRecordedChunkView = editor.getCurrentScene(stamp).keyframeTracks.stream().noneMatch(track -> {
+                var type = track.keyframeType.keyframeChangeType();
+                return track.enabled && !track.keyframesByTick.isEmpty() &&
+                    (type == KeyframeChangeCameraPosition.class || type == KeyframeChangeCameraPositionOrbit.class ||
+                        type == KeyframeChangeTrackEntity.class);
+            });
+        } finally {
+            editor.release(stamp);
+        }
         replayServer.setDesiredTickRate(20.0f, true);
 
         if (replayServer.getReplayTick() != this.settings.startTick() || ReplayPhysics.isAvailable()) {
@@ -818,6 +842,14 @@ public class ExportJob {
         if (force || replayServer.getReplayTick() != targetTick) {
             this.finishedServerTick.set(false);
 
+            Vec3 view = this.trackRecordedChunkView ? CameraStateHandler.getRecordedViewPosition(targetTick) : null;
+            if (view != null && this.lastRecordedChunkView != null) {
+                double dx = view.x - this.lastRecordedChunkView.x;
+                double dz = view.z - this.lastRecordedChunkView.z;
+                if (dx * dx + dz * dz >= 32 * 32) this.warmRecordedChunkView = true;
+            }
+            this.lastRecordedChunkView = view;
+            replayServer.setExportChunkView(view);
             replayServer.jumpToTick = targetTick;
             replayServer.replayPaused = true;
             replayServer.sendFinishedServerTick.set(true);

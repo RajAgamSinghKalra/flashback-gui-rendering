@@ -24,7 +24,7 @@ public final class RecordedEntityAnimation {
         MC2_FOLIAGE_LIGHT, SURROUNDINGS_PARTICLES, PARTICLE_RAIN_QUADS, SUBTLE_PARTICLES,
         WORLD_ALIVE_PARTICLES, RIPPLE_PARTICLES, IMMERSIVE_VFX_QUADS,
         LIVING_HORIZONS_SKY, SMOOTH_SKIES, WAYLIGHT_LANTERN, TRAVELER_BELT, TRAVELER_SWING,
-        GLASS_RAIN_FILM, GLASS_TOP_FILM, GLASS_SNOW_FILM, TRAVELER_LIGHT
+        GLASS_RAIN_FILM, GLASS_TOP_FILM, GLASS_SNOW_FILM, TRAVELER_LIGHT, DISPLAY_TRANSFORM
     }
 
     public record Key(UUID actor, Track track) {}
@@ -121,7 +121,21 @@ public final class RecordedEntityAnimation {
                 values[i] = before.values[i] + (float)Math.IEEEremainder(after.values[i] - before.values[i], 2 * Math.PI) * amount;
             } else values[i] = Mth.lerp(amount, before.values[i], after.values[i]);
         }
+        if (track == Track.DISPLAY_TRANSFORM && size == 14) {
+            interpolateRotation(before.values, after.values, values, 3, amount);
+            interpolateRotation(before.values, after.values, values, 10, amount);
+        }
         return values;
+    }
+
+    private static void interpolateRotation(float[] before, float[] after, float[] target, int index, float amount) {
+        var start = new org.joml.Quaternionf(before[index], before[index + 1], before[index + 2], before[index + 3]);
+        var end = new org.joml.Quaternionf(after[index], after[index + 1], after[index + 2], after[index + 3]);
+        start.slerp(end, amount).normalize();
+        target[index] = start.x;
+        target[index + 1] = start.y;
+        target[index + 2] = start.z;
+        target[index + 3] = start.w;
     }
 
     private static boolean matches(@Nullable Sample sample, String variant, int size, double time) {

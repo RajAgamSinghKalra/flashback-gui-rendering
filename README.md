@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.32**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.33**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Read the 0.43.6+gui.32 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.32-mc26.3)
+[Read the 0.43.6+gui.33 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.33-mc26.3)
 
-The 0.43.6+gui.32 build records atmospheric transitions, wet glass and moving lanterns. It includes the previous ambient effects, wind, animation, camera, avatar, HUD and Iris work.
+The 0.43.6+gui.33 build restores Offgrid multiparts and animated terrain displays and prevents RoadWeaver from generating terrain inside a replay. It includes the previous atmosphere, lighting, wind, animation, camera, avatar, HUD and Iris work.
 
 ## Important distribution notice
 
@@ -20,7 +20,7 @@ Flashback is copyright Moulberry. Its [license](LICENSE.md) says **“Do not red
 
 1. Use Minecraft **26.3** on Fabric with a compatible Fabric API and Java runtime. This release was tested with Fabric Loader **0.20.1**, Fabric API **0.169.0+26.3**, and **Java 25**.
 2. Back up your profile and replays. Close Minecraft.
-3. Check out `v0.43.6-gui.32-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.32.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
+3. Check out `v0.43.6-gui.33-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.33.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
 4. Launch the game and enable **Record UI Overlay** in Flashback's recording settings if it is not already enabled. New recordings must contain overlay data for interfaces to appear later.
 
 The prerelease documents the source revision and the tested configuration. The local build is unofficial. Install the add-ons and packs separately.
@@ -129,6 +129,23 @@ Verified in isolated Minecraft 26.3 Fabric fixtures with backward seeks, shader 
 New recordings are required for the added state. Each mod controls its own shader integration. Atmosphere or lantern effects that a mod yields to Iris will follow the installed shader pack during playback. Glass precipitation capture covers films around the recorded player and falls back to native updates when a frame exceeds the replay limit.
 
 Replay markers, the paused camera-path preview, and export text now prepare their GPU buffers before opening a render pass.
+
+## Group 21 terrain and block changes
+
+| Add-on | Replay handling |
+| --- | --- |
+| Geophilic 3.7 | Replays the chunk blocks, heightmaps and biomes sent by the recording's server. |
+| Offgrid 1.0.7 | Stores multipart offsets, component blocks and overlay block-entity data in checkpoints. Restores later placement and removal, including when replay chunks are sent again. |
+| RoadWeaver 2.3.4 | Restores roads from recorded terrain. The replay server skips RoadWeaver's road planning and startup cabin hooks. |
+| Timber Tales 1.1.3 | Replays synchronized block and entity changes and samples falling display transforms for seeks and export. |
+| The Roads More Travelled 0.6 | Replays server-recorded erosion stages. The replay server skips native terrain erosion initialization and chunk refresh. |
+| Profet’s Veinminer 2.3.13 | Replays individual blocks, world effects and animated mining displays on the recorded timeline. |
+
+The test stack used Minecraft 26.3 with Fabric Loader 0.20.1, Fabric API 0.169.0+26.3, Voxy 0.2.20-beta, Sodium 0.9.2 and Iris 1.11.7. New recordings include the added Offgrid checkpoint and display data.
+
+Verified on a disposable loopback server with backward seeks, save and reopen, and 1080p60 exports with shaders off and with iterationRP Alpha 0.8.31 Huj and Aurora. The older Group 3 replay and the Group 20 Smooth Skies fixture also passed seek and export checks.
+
+Replay terrain comes from chunks the recording client received. Voxy still requires compatible cached data or ingested chunks for distant rendering. Its existing LOD cache does not contain a separate terrain snapshot for every tick. Debug erosion counters and other shader packs are outside this verification.
 
 ## Compatibility work
 

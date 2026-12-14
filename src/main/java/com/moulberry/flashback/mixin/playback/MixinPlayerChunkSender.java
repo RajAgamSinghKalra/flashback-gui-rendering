@@ -1,12 +1,15 @@
 package com.moulberry.flashback.mixin.playback;
 
 import com.moulberry.flashback.Flashback;
+import com.moulberry.flashback.compat.ReplayOffgrid;
 import com.moulberry.flashback.ext.ServerLevelExt;
 import com.moulberry.flashback.playback.FlashbackFakePlayer;
 import com.moulberry.flashback.playback.ReplayServer;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.PlayerChunkSender;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -54,6 +57,13 @@ public class MixinPlayerChunkSender {
             if (!((ServerLevelExt)levelChunk.getLevel()).flashback$shouldSendChunk(levelChunk.getPos().pack())) {
                 ci.cancel();
             }
+        }
+    }
+
+    @Inject(method = "sendChunk", at = @At("TAIL"))
+    private static void sendOffgridChunk(ServerGamePacketListenerImpl listener, ServerLevel level, LevelChunk chunk, CallbackInfo ci) {
+        if (level.getServer() instanceof ReplayServer replay && ReplayOffgrid.loaded()) {
+            replay.offgrid.sendChunk(listener, level, chunk);
         }
     }
 
