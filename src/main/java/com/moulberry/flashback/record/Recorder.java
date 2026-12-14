@@ -685,11 +685,15 @@ public class Recorder {
     }
 
     public double reserveEntityAnimationSample(RecordedEntityAnimation.Key key, float partialTick, boolean event) {
+        return this.reserveEntityAnimationSample(key, partialTick, event ? 0 : 20.0 / 60.0 - 0.00001);
+    }
+
+    public double reserveEntityAnimationSample(RecordedEntityAnimation.Key key, float partialTick, double interval) {
         if (this.closeForWriting || this.isPaused || Minecraft.getInstance().isPaused()) return Double.NaN;
         double time = this.writtenTicks + 1.0 + Mth.clamp(partialTick, 0.0f, 1.0f);
         if (!Double.isFinite(time)) return Double.NaN;
         double previous = this.lastEntityAnimationTimes.getOrDefault(key, Double.NEGATIVE_INFINITY);
-        if (!event && time - previous < 20.0 / 60.0 - 0.00001) return Double.NaN;
+        if (interval > 0 && time - previous < interval) return Double.NaN;
         this.lastEntityAnimationTimes.put(key, time);
         return time;
     }

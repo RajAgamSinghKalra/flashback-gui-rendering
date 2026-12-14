@@ -18,7 +18,9 @@ public final class RecordedEntityAnimation {
         FOX_MODEL, AMBIENT_SOUND, SLIME_WALK, SLIME_SQUISH, SQUID_MOVEMENT,
         REACTION_LEFT_GLOW, REACTION_RIGHT_GLOW, REACTION_ACTION, REACTION_ADVANCEMENT,
         REACTION_LEFT_BROW, REACTION_RIGHT_BROW, BETTER_COMBAT_FIRST_PERSON, BETTER_COMBAT_PHASE,
-        PUNCHY_LEFT_ITEM_DRAW, PUNCHY_RIGHT_ITEM_DRAW
+        PUNCHY_LEFT_ITEM_DRAW, PUNCHY_RIGHT_ITEM_DRAW,
+        LIVING_WIND, MC2_FOLIAGE_CONTACTS, KJ_WIND, KJ_TRAIL, RUSTLING_LEAVES, RUSTLING_LITTER, KJ_WIND_HEADING,
+        MC2_FOLIAGE_LIGHT
     }
 
     public record Key(UUID actor, Track track) {}
@@ -39,7 +41,8 @@ public final class RecordedEntityAnimation {
             int track = buffer.readVarInt();
             String variant = buffer.readUtf(256);
             int length = buffer.readVarInt();
-            if (length < 0 || length > MAX_VALUES || length > buffer.readableBytes() / Float.BYTES) {
+            int limit = track < 0 || track >= Track.values().length ? MAX_VALUES : limit(Track.values()[track]);
+            if (length < 0 || length > limit || length > buffer.readableBytes() / Float.BYTES) {
                 throw new IllegalArgumentException("Invalid entity animation sample size");
             }
             float[] values = new float[length];
@@ -57,12 +60,24 @@ public final class RecordedEntityAnimation {
 
     public static void capture(UUID actor, Track track, String variant, boolean event, float... values) {
         var recorder = Flashback.RECORDER;
-        if (recorder == null || Flashback.isInReplay() || values.length > MAX_VALUES || variant.length() > 256) return;
-        for (float value : values) if (!Float.isFinite(value)) return;
+        if (recorder == null || Flashback.isInReplay() || !valid(track, variant, values)) return;
         float partial = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
         Key key = new Key(actor, track);
         double time = recorder.reserveEntityAnimationSample(key, partial, event);
         if (Double.isFinite(time)) recorder.addEntityAnimationSample(new Sample(time, key, variant, values));
+    }
+
+    static boolean valid(Track track, String variant, float[] values) {
+        if (values.length > limit(track) || variant.length() > 256) return false;
+        for (float value : values) if (!Float.isFinite(value)) return false;
+        return true;
+    }
+
+    private static int limit(Track track) {
+        return switch (track) {
+            case KJ_TRAIL, RUSTLING_LEAVES, RUSTLING_LITTER, MC2_FOLIAGE_LIGHT -> 16384;
+            default -> MAX_VALUES;
+        };
     }
 
     public static List<Sample> samples(Key key, double time) {

@@ -101,10 +101,13 @@ public abstract class MixinGameRenderer {
 
     @Inject(method = "update", at = @At("HEAD"))
     public void flashback$applyRecordedCameraOwnershipBeforeUpdate(DeltaTracker deltaTracker, CallbackInfo ci) {
+        com.moulberry.flashback.compat.Mc2FoliageLighting.beforeFrame(this.minecraft);
         if (!Flashback.isInReplay()) {
+            com.moulberry.flashback.compat.LivingWindReplay.capture();
             return;
         }
 
+        com.moulberry.flashback.compat.LivingWindReplay.restore();
         float partialTick = deltaTracker.getGameTimeDeltaPartialTick(false);
         RecordedCameraRenderState.beginRenderFrame(partialTick);
         com.moulberry.flashback.compat.BetterCombatReplay.apply(this.minecraft, partialTick);

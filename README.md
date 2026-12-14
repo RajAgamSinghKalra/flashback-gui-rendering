@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.29**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.30**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Read the 0.43.6+gui.29 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.29-mc26.3)
+[Read the 0.43.6+gui.30 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.30-mc26.3)
 
-The 0.43.6+gui.29 build adds replay animation tracks for Better Combat, Better Animations Collection, Cat Fighting, Reactions, and Fox Refreshed for Fresh Animations. It includes the previous camera, avatar, HUD and Iris fixes.
+The 0.43.6+gui.30 build adds wind, grass contact, trail and leaf replay state. It includes the previous animation, camera, avatar, HUD and Iris work.
 
 ## Important distribution notice
 
@@ -20,7 +20,7 @@ Flashback is copyright Moulberry. Its [license](LICENSE.md) says **“Do not red
 
 1. Use Minecraft **26.3** on Fabric with a compatible Fabric API and Java runtime. This release was tested with Fabric Loader **0.20.1**, Fabric API **0.169.0+26.3**, and **Java 25**.
 2. Back up your profile and replays. Close Minecraft.
-3. Check out `v0.43.6-gui.29-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.29.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
+3. Check out `v0.43.6-gui.30-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.30.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
 4. Launch the game and enable **Record UI Overlay** in Flashback's recording settings if it is not already enabled. New recordings must contain overlay data for interfaces to appear later.
 
 The prerelease documents the source revision and the tested configuration. The local build is unofficial. Install the add-ons and packs separately.
@@ -86,6 +86,18 @@ Make a new recording to collect these animation tracks. Use Player Animation Lib
 The five integrations were tested individually and together. A combined recording passed repeated paused and backward seeks, including combat interruption, and exported at 1080p60 with shaders off and with iterationRP on Iris 1.11.7. Frame review confirmed the held sword follows the recorded first-person swing with Punchy in both exports.
 
 Coverage uses local singleplayer with the tested versions and configurations. Other combat animation packs, multiplayer timing, and custom remote-player face settings need further testing.
+
+## Group 18 wind and foliage
+
+| Add-on | Recorded state |
+| --- | --- |
+| Living Wind 1.4.2 | Resolved gust, direction, strength, turbulence and local exposure inputs. The native wind API and renderers read the restored state. |
+| KJ Foliage 2.0.0 | Native wind phase and direction, grass wetness, and the texture used for trampled grass and recovery. |
+| MC2 – Interactive Foliage 2.2.1 with Sway 2.4.5 | Native contact forces in world coordinates and the light baked into nearby foliage meshes. A rebuilt mesh receives the saved light when its geometry and texture coordinates match. |
+| Rustling Leaves 2.9.0 | Up to 512 moving leaves per sample and a 3 × 3 chunk neighborhood of settled litter around the recorded camera. Farther litter still uses the native renderer and simulation. |
+| Windy 1.1.1+26.1 | Recorded native particle spawns with reproducible factory randomness. This bundled build uses standalone wind behavior. Living Wind's coupled motion is a feature of [Windy: Configurable 1.2.1+](https://www.curseforge.com/minecraft/mc-mods/windy-configurable/files/9835171). |
+
+Make a new recording for Group 18 state. Use one grass replacement renderer per profile. The KJ and MC2 stacks use different rendering paths, and simultaneous replacement of the same grass models is outside the verified combinations. Keep the same foliage settings and assets for matching results. Local singleplayer tests included paused and backward seeks and paired 1080p60 exports with shaders off and with iterationRP on Iris 1.11.7, Sodium 0.9.2 and Voxy 0.2.20-beta. The separate Windy: Configurable 1.2.1.1 build also passed the live and replayed Living Wind API check.
 
 ## Compatibility work
 
