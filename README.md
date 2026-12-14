@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.31**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.32**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Read the 0.43.6+gui.31 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.31-mc26.3)
+[Read the 0.43.6+gui.32 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.32-mc26.3)
 
-The 0.43.6+gui.31 build adds replay state for ambient particles, rain, wildlife and positional sounds. It includes the previous wind, animation, camera, avatar, HUD and Iris work.
+The 0.43.6+gui.32 build records atmospheric transitions, wet glass and moving lanterns. It includes the previous ambient effects, wind, animation, camera, avatar, HUD and Iris work.
 
 ## Important distribution notice
 
@@ -20,7 +20,7 @@ Flashback is copyright Moulberry. Its [license](LICENSE.md) says **“Do not red
 
 1. Use Minecraft **26.3** on Fabric with a compatible Fabric API and Java runtime. This release was tested with Fabric Loader **0.20.1**, Fabric API **0.169.0+26.3**, and **Java 25**.
 2. Back up your profile and replays. Close Minecraft.
-3. Check out `v0.43.6-gui.31-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.31.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
+3. Check out `v0.43.6-gui.32-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.32.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
 4. Launch the game and enable **Record UI Overlay** in Flashback's recording settings if it is not already enabled. New recordings must contain overlay data for interfaces to appear later.
 
 The prerelease documents the source revision and the tested configuration. The local build is unofficial. Install the add-ons and packs separately.
@@ -113,6 +113,20 @@ Make a new recording for Group 18 state. Use one grass replacement renderer per 
 Make a new recording with the add-ons you want to replay installed. Particle frames cover the recorded camera’s extracted scene. Changing shaders uses the active render pipelines and installed assets. Missing or oversized particle frames use native playback. Mod-specific sky and weather passes remain under the installed mod’s control. Continuous sounds restore their position, gain and pitch after a seek and can restart their audio file from the beginning.
 
 Isolated singleplayer fixtures for all six add-ons completed 1080p60 exports with shaders off and with iterationRP on Iris 1.11.7 and Sodium 0.9.2. The tests covered backward seeks, a mid-event export, a shader switch on the same Particle Rain replay and Dynamic Surroundings audio volume. Weather replacement mods were tested in separate profiles.
+
+## Group 20 sky, lanterns and glass weather
+
+| Add-on | Replay handling |
+| --- | --- |
+| Living Horizons 1.14.3 | Restores the atmosphere mod’s climate, biome fog, ground fog and night-sky state. The existing Living Horizon 0.16.0 integration handles distant players. |
+| Smooth Skies 2.12.2 | Applies the recorded sky options and fog cap during rendering and restores the viewer’s options afterward. |
+| Traveler’s Lantern 0.4.22 | Restores the visible and worn items, flame state, swing, moving light position and sampled brightness and radius. Client-only and server-managed belts use the same replay data. |
+| Waylight 1.1.0 with LambDynamicLights 4.13.0 | Restores the lantern on the recorded avatar and supplies its pose, light level and position to the native renderer and LambDynamicLights. |
+| Weather Glass 0.6.2 | Restores rain and snow films using the mod’s active block atlas. The earlier condensation, dust, and wipe paths still carry their own recorded state. |
+
+New recordings are required for the added state. Each mod controls its own shader integration. Atmosphere or lantern effects that a mod yields to Iris will follow the installed shader pack during playback. Glass precipitation capture covers films around the recorded player and falls back to native updates when a frame exceeds the replay limit.
+
+Replay markers, the paused camera-path preview, and export text now prepare their GPU buffers before opening a render pass.
 
 ## Compatibility work
 

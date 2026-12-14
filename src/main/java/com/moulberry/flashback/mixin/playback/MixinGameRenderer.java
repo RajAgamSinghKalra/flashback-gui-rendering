@@ -7,6 +7,7 @@ import com.moulberry.flashback.compat.CameraModCompatibility;
 import com.moulberry.flashback.compat.ShoulderCrosshairState;
 import com.moulberry.flashback.compat.CameraUnboundReplay;
 import com.moulberry.flashback.compat.FirstPersonReplay;
+import com.moulberry.flashback.compat.ReplaySkyState;
 import com.moulberry.flashback.IrisShaderCompatibility;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
@@ -79,13 +80,27 @@ public abstract class MixinGameRenderer {
 
     @WrapMethod(method = "render")
     private void flashback$restoreRecordedCameraRenderState(Operation<Void> original) {
-        try {
+        try (var sky = ReplaySkyState.prepare()) {
             UiOverlayCapture.beginFrame(this.minecraft.getDeltaTracker(), this.guiRenderer);
             ReplayTextureClock.updateReplayAtlases(this.minecraft);
             original.call();
             UiOverlayCapture.endFrame();
         } finally {
             RecordedCameraRenderState.endRenderFrame();
+        }
+    }
+
+    @WrapMethod(method = "update")
+    private void flashback$useRecordedSkyDuringCameraUpdate(DeltaTracker tracker, Operation<Void> original) {
+        try (var sky = ReplaySkyState.prepare()) {
+            original.call(tracker);
+        }
+    }
+
+    @WrapMethod(method = "extract")
+    private void flashback$useRecordedSkyDuringExtraction(DeltaTracker tracker, boolean renderLevel, Operation<Void> original) {
+        try (var sky = ReplaySkyState.prepare()) {
+            original.call(tracker, renderLevel);
         }
     }
 

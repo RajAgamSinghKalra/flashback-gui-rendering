@@ -3,7 +3,6 @@ package com.moulberry.flashback.visuals;
 import com.moulberry.flashback.IrisShaderCompatibility;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
@@ -14,9 +13,6 @@ import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
-import net.minecraft.client.renderer.rendertype.PreparedRenderType;
-import net.minecraft.client.renderer.rendertype.RenderType;
-import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -24,7 +20,6 @@ import org.joml.Vector4f;
 import java.nio.ByteBuffer;
 import java.util.Optional;
 import java.util.OptionalDouble;
-import java.util.OptionalInt;
 
 public class FlashbackDrawBuffer implements AutoCloseable {
 
@@ -72,13 +67,12 @@ public class FlashbackDrawBuffer implements AutoCloseable {
         return vertexBuffer;
     }
 
-    public void drawRenderType(PreparedRenderType renderType, RenderPass renderPass) {
+    public StagedVertexBuffer.ExecuteInfo prepareIndexedDraw() {
         RenderSystem.AutoStorageIndexBuffer autoStorageIndexBuffer = RenderSystem.getSequentialBuffer(this.vertexFormatMode);
         GpuBuffer indexBuffer = autoStorageIndexBuffer.getBuffer(this.indexCount);
         IndexType indexType = autoStorageIndexBuffer.type();
 
-        var info = new StagedVertexBuffer.ExecuteInfo(this.vertexBuffer, indexBuffer, indexType, 0, 0, this.indexCount, this.vertexFormatMode);
-        renderType.drawFromBuffer(info, renderPass);
+        return new StagedVertexBuffer.ExecuteInfo(this.vertexBuffer, indexBuffer, indexType, 0, 0, this.indexCount, this.vertexFormatMode);
     }
 
     public void draw() {

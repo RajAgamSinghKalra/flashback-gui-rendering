@@ -1351,12 +1351,13 @@ public class ExportJob {
                     try (FlashbackDrawBuffer drawBuffer = new FlashbackDrawBuffer(GpuBuffer.USAGE_MAP_WRITE)) {
                         drawBuffer.upload(meshData);
                         PreparedRenderType prepared = renderType.prepare();
+                        var draw = drawBuffer.prepareIndexedDraw();
                         try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                             () -> "flashback export overlay",
                             Objects.requireNonNull(displayTarget.getColorTextureView()), Optional.empty(),
                             Objects.requireNonNull(displayTarget.getDepthTextureView()), OptionalDouble.empty())
                         ) {
-                            drawBuffer.drawRenderType(prepared, renderPass);
+                            prepared.drawFromBuffer(draw, renderPass);
                         }
                     }
                 }

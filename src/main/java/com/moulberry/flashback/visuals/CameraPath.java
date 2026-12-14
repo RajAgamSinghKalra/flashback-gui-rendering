@@ -123,14 +123,16 @@ public class CameraPath {
                         getCameraColour(false, true), 1.0f);
 
                     var mainTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-                    try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                        () -> "flashback camera path lines",
-                        Objects.requireNonNull(mainTarget.getColorTextureView()), Optional.empty(),
-                        Objects.requireNonNull(mainTarget.getDepthTextureView()), OptionalDouble.empty())
-                    ) {
-                        try (FlashbackDrawBuffer drawBuffer = new FlashbackDrawBuffer(GpuBuffer.USAGE_MAP_WRITE)) {
-                            drawBuffer.upload(bufferBuilder.buildOrThrow());
-                            drawBuffer.drawRenderType(RenderTypes.LINES.prepare(), renderPass);
+                    try (FlashbackDrawBuffer drawBuffer = new FlashbackDrawBuffer(GpuBuffer.USAGE_MAP_WRITE)) {
+                        drawBuffer.upload(bufferBuilder.buildOrThrow());
+                        var draw = drawBuffer.prepareIndexedDraw();
+                        var lineType = RenderTypes.LINES.prepare();
+                        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                            () -> "flashback camera path lines",
+                            Objects.requireNonNull(mainTarget.getColorTextureView()), Optional.empty(),
+                            Objects.requireNonNull(mainTarget.getDepthTextureView()), OptionalDouble.empty())
+                        ) {
+                            lineType.drawFromBuffer(draw, renderPass);
                         }
                     }
                 }

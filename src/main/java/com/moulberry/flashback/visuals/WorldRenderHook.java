@@ -21,6 +21,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -31,6 +32,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +49,8 @@ public class WorldRenderHook {
     );
 
     private record TextRenderableAt(TextRenderable textRenderable, Vector3f location) {}
+    private record MarkerBuffer(PreparedRenderType type, FlashbackDrawBuffer buffer) {}
+    private record MarkerDraw(PreparedRenderType type, StagedVertexBuffer.ExecuteInfo info) {}
 
     public static void renderHook(PoseStack poseStack, CameraRenderState camera) {
         if (!IrisShaderCompatibility.shouldAllowWorldRenderingMutations("world overlay draw hook")) {
@@ -158,18 +162,30 @@ public class WorldRenderHook {
                 }
 
                 if (!drawsForType.isEmpty()) {
-                    try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                        () -> "flashback replay markers",
-                        Objects.requireNonNull(mainTarget.getColorTextureView()), Optional.empty(),
-                        Objects.requireNonNull(mainTarget.getDepthTextureView()), OptionalDouble.empty())
-                    ) {
+                    var uploaded = new ArrayList<MarkerBuffer>();
+                    try {
+                        var capacities = new EnumMap<PrimitiveTopology, Integer>(PrimitiveTopology.class);
                         for (Map.Entry<PreparedRenderType, List<MeshData>> entry : drawsForType.entrySet()) {
                             for (MeshData meshData : entry.getValue()) {
-                                try (FlashbackDrawBuffer drawBuffer = new FlashbackDrawBuffer(GpuBuffer.USAGE_MAP_WRITE)) {
-                                    drawBuffer.upload(meshData);
-                                    drawBuffer.drawRenderType(entry.getKey(), renderPass);
-                                }
+                                var drawBuffer = new FlashbackDrawBuffer(GpuBuffer.USAGE_MAP_WRITE);
+                                uploaded.add(new MarkerBuffer(entry.getKey(), drawBuffer));
+                                drawBuffer.upload(meshData);
+                                capacities.merge(drawBuffer.vertexFormatMode, drawBuffer.indexCount, Math::max);
                             }
+                        }
+                        // RenderPearl requires all transfers, including growth of shared index buffers, before the pass.
+                        capacities.forEach((mode, count) -> RenderSystem.getSequentialBuffer(mode).getBuffer(count));
+                        var draws = uploaded.stream().map(draw -> new MarkerDraw(draw.type, draw.buffer.prepareIndexedDraw())).toList();
+                        try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                            () -> "flashback replay markers",
+                            Objects.requireNonNull(mainTarget.getColorTextureView()), Optional.empty(),
+                            Objects.requireNonNull(mainTarget.getDepthTextureView()), OptionalDouble.empty())
+                        ) {
+                            for (MarkerDraw draw : draws) draw.type.drawFromBuffer(draw.info, renderPass);
+                        }
+                    } finally {
+                        for (MarkerBuffer draw : uploaded) {
+                            draw.buffer.close();
                         }
                     }
                 }
