@@ -10,6 +10,7 @@ import net.minecraft.client.resources.sounds.Sound;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.resources.sounds.TickableSoundInstance;
 import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.client.sounds.SoundEngine;
 import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.util.valueproviders.ConstantFloat;
 
@@ -20,6 +21,7 @@ import java.util.Map;
 
 public final class ReplaySoundscape {
     private static final Map<Integer, Ambience> playing = new HashMap<>();
+    private static final HashSet<RecordedSound> effects = new HashSet<>();
     private static List<FlashbackSoundscape.Sound> desired = List.of();
     private static ClientLevel level;
     private static boolean paused;
@@ -38,11 +40,15 @@ public final class ReplaySoundscape {
         if (server == null || mc.level == null || !mc.level.dimension().identifier().equals(payload.dimension())) return;
         if (level != mc.level) rebase(mc);
         int origins = server.getMetadata().recordedSoundOrigins;
-        if (payload.ambience() != null && (origins & Origin.AMBIENT.bit()) != 0) desired = payload.ambience();
-        if (Flashback.EXPORT_JOB != null && !Flashback.EXPORT_JOB.getSettings().recordAudio()) return;
+        if (payload.ambience() != null) desired = payload.ambience().stream()
+            .filter(sound -> (origins & sound.origin().bit()) != 0).toList();
+        if (Flashback.EXPORT_JOB != null &&
+            (!Flashback.EXPORT_JOB.getSettings().recordAudio() || Flashback.EXPORT_JOB.isPreparingSimulation())) return;
         var manager = mc.getSoundManager();
         for (var sound : payload.effects()) {
-            if ((origins & sound.origin().bit()) != 0) manager.play(new RecordedSound(sound));
+            if ((origins & sound.origin().bit()) == 0) continue;
+            var instance = new RecordedSound(sound);
+            if (manager.play(instance) == SoundEngine.PlayResult.STARTED) effects.add(instance);
         }
     }
 
@@ -62,6 +68,7 @@ public final class ReplaySoundscape {
         }
         paused = false;
         var manager = mc.getSoundManager();
+        effects.removeIf(sound -> !manager.isActive(sound));
         var retained = new HashSet<Integer>();
         for (var sound : desired) {
             retained.add(sound.channel());
@@ -72,7 +79,7 @@ public final class ReplaySoundscape {
             }
             if (current != null) manager.stop(current);
             var next = new Ambience(sound);
-            if (manager.play(next) != net.minecraft.client.sounds.SoundEngine.PlayResult.NOT_STARTED) {
+            if (manager.play(next) != SoundEngine.PlayResult.NOT_STARTED) {
                 playing.put(sound.channel(), next);
             }
         }
@@ -90,8 +97,11 @@ public final class ReplaySoundscape {
     }
 
     public static void stop(Minecraft mc) {
-        for (var sound : playing.values()) mc.getSoundManager().stop(sound);
+        var manager = mc.getSoundManager();
+        for (var sound : playing.values()) manager.stop(sound);
         playing.clear();
+        for (var sound : effects) manager.stop(sound);
+        effects.clear();
     }
 
     private static class RecordedSound extends AbstractSoundInstance {

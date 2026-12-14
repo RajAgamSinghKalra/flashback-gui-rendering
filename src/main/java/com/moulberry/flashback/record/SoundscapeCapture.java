@@ -19,13 +19,14 @@ final class SoundscapeCapture {
     private @Nullable List<Sound> lastWritten;
     private int nextChannel;
     private int observed;
+    private int observedContinuous;
     private int fallback;
     private @Nullable ClientLevel level;
 
     void play(ClientLevel level, SoundInstance instance) {
         this.enterLevel(level);
         Origin origin = Origin.identify(instance);
-        if (origin == null || origin == Origin.AMBIENT || (this.fallback & origin.bit()) != 0) return;
+        if (origin == null || origin.tracksActive(instance) || (this.fallback & origin.bit()) != 0) return;
         if (this.effects.size() >= FlashbackSoundscape.MAX_EFFECTS) {
             this.fallback(origin);
             return;
@@ -40,30 +41,31 @@ final class SoundscapeCapture {
 
     void observeAmbience(ClientLevel level, Iterable<SoundInstance> sounds) {
         this.enterLevel(level);
-        if ((this.fallback & Origin.AMBIENT.bit()) != 0) return;
         var active = new IdentityHashMap<SoundInstance, Integer>();
         List<Sound> state = new ArrayList<>();
         for (SoundInstance instance : sounds) {
-            if (Origin.identify(instance) != Origin.AMBIENT) continue;
+            var origin = Origin.identify(instance);
+            if (origin == null || (this.fallback & origin.bit()) != 0 || !origin.tracksActive(instance)) continue;
             if (state.size() >= FlashbackSoundscape.MAX_AMBIENCE) {
-                this.fallback(Origin.AMBIENT);
-                return;
+                this.fallback(origin);
+                continue;
             }
             Integer previous = this.channels.get(instance);
             int channel = previous != null ? previous : ++this.nextChannel;
-            Sound sound = snapshot(instance, Origin.AMBIENT, channel);
+            Sound sound = snapshot(instance, origin, channel);
             if (sound == null) {
-                this.fallback(Origin.AMBIENT);
-                return;
+                this.fallback(origin);
+                continue;
             }
             active.put(instance, channel);
             state.add(sound);
+            this.observed |= origin.bit();
+            this.observedContinuous |= origin.bit();
         }
         this.channels.clear();
         this.channels.putAll(active);
         state.sort(java.util.Comparator.comparingInt(Sound::channel));
         this.ambience = state;
-        if (!state.isEmpty()) this.observed |= Origin.AMBIENT.bit();
     }
 
     private static @Nullable Sound snapshot(SoundInstance sound, Origin origin, int channel) {
@@ -89,7 +91,7 @@ final class SoundscapeCapture {
     @Nullable FlashbackSoundscape drain(ClientLevel level) {
         this.enterLevel(level);
         List<Sound> state = null;
-        if ((this.origins() & Origin.AMBIENT.bit()) != 0 && !this.ambience.equals(this.lastWritten)) {
+        if (!this.ambience.equals(this.lastWritten) && ((this.observedContinuous & ~this.fallback) != 0 || this.lastWritten != null)) {
             state = List.copyOf(this.ambience);
             this.lastWritten = state;
         }

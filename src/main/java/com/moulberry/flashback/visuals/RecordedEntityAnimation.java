@@ -12,6 +12,7 @@ import java.util.UUID;
 
 public final class RecordedEntityAnimation {
     private static final int MAX_VALUES = 4096;
+    static final int AMBIENT_QUAD_VALUES = 32768;
 
     public enum Track {
         BETTER_COMBAT, CAT_FIGHT, REACTION_LEFT_EYE, REACTION_RIGHT_EYE,
@@ -20,7 +21,8 @@ public final class RecordedEntityAnimation {
         REACTION_LEFT_BROW, REACTION_RIGHT_BROW, BETTER_COMBAT_FIRST_PERSON, BETTER_COMBAT_PHASE,
         PUNCHY_LEFT_ITEM_DRAW, PUNCHY_RIGHT_ITEM_DRAW,
         LIVING_WIND, MC2_FOLIAGE_CONTACTS, KJ_WIND, KJ_TRAIL, RUSTLING_LEAVES, RUSTLING_LITTER, KJ_WIND_HEADING,
-        MC2_FOLIAGE_LIGHT
+        MC2_FOLIAGE_LIGHT, SURROUNDINGS_PARTICLES, PARTICLE_RAIN_QUADS, SUBTLE_PARTICLES,
+        WORLD_ALIVE_PARTICLES, RIPPLE_PARTICLES, IMMERSIVE_VFX_QUADS
     }
 
     public record Key(UUID actor, Track track) {}
@@ -75,7 +77,9 @@ public final class RecordedEntityAnimation {
 
     private static int limit(Track track) {
         return switch (track) {
-            case KJ_TRAIL, RUSTLING_LEAVES, RUSTLING_LITTER, MC2_FOLIAGE_LIGHT -> 16384;
+            case SURROUNDINGS_PARTICLES, PARTICLE_RAIN_QUADS, SUBTLE_PARTICLES, WORLD_ALIVE_PARTICLES,
+                RIPPLE_PARTICLES -> AMBIENT_QUAD_VALUES;
+            case KJ_TRAIL, RUSTLING_LEAVES, RUSTLING_LITTER, MC2_FOLIAGE_LIGHT, IMMERSIVE_VFX_QUADS -> 16384;
             default -> MAX_VALUES;
         };
     }

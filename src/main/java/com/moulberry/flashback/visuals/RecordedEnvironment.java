@@ -6,7 +6,6 @@ import com.moulberry.flashback.visuals.RecordedEntityAnimation.Key;
 import com.moulberry.flashback.visuals.RecordedEntityAnimation.Sample;
 import com.moulberry.flashback.visuals.RecordedEntityAnimation.Track;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
@@ -22,29 +21,25 @@ public final class RecordedEnvironment {
         return Flashback.RECORDER != null || Flashback.isInReplay();
     }
 
-    public static void capture(Track track, double interval, Supplier<float[]> snapshot) {
-        capture(track, WORLD, 0, interval, snapshot);
+    public static boolean capture(Track track, double interval, Supplier<float[]> snapshot) {
+        return capture(track, WORLD, 0, interval, snapshot);
     }
 
-    public static void capture(Track track, long scope, long index, double interval, Supplier<float[]> snapshot) {
+    public static boolean capture(Track track, long scope, long index, double interval, Supplier<float[]> snapshot) {
         var recorder = Flashback.RECORDER;
-        if (recorder == null || Flashback.isInReplay()) return;
+        if (recorder == null || Flashback.isInReplay()) return false;
         var client = Minecraft.getInstance();
-        if (client.level == null) return;
-        capture(client.level, new Key(new UUID(scope, index), track), interval, snapshot);
-    }
-
-    private static void capture(ClientLevel level, Key key, double interval, Supplier<float[]> snapshot) {
-        var recorder = Flashback.RECORDER;
-        if (recorder == null) return;
-        var variant = level.dimension().identifier().toString();
-        var partial = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        if (client.level == null) return false;
+        var key = new Key(new UUID(scope, index), track);
+        var variant = client.level.dimension().identifier().toString();
+        var partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         var time = recorder.reserveEntityAnimationSample(key, partial, interval);
-        if (!Double.isFinite(time)) return;
+        if (!Double.isFinite(time)) return false;
         var values = snapshot.get();
         if (values != null && RecordedEntityAnimation.valid(key.track(), variant, values)) {
             recorder.addEntityAnimationSample(new Sample(time, key, variant, values));
         }
+        return true;
     }
 
     public static @Nullable Sample sample(Track track, double maxAge) {

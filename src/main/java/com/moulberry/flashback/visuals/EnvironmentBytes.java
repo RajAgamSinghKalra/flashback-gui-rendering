@@ -13,12 +13,16 @@ public final class EnvironmentBytes {
     private EnvironmentBytes() {}
 
     public static float[] encode(byte[] raw) throws IOException {
+        return encode(raw, MAX_COMPRESSED_SIZE);
+    }
+
+    static float[] encode(byte[] raw, int maxCompressedSize) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var compressed = new DeflaterOutputStream(bytes)) {
             compressed.write(raw);
         }
         byte[] content = bytes.toByteArray();
-        if (content.length > MAX_COMPRESSED_SIZE) return null;
+        if (content.length > maxCompressedSize) return null;
         float[] encoded = new float[1 + (content.length + 2) / 3];
         encoded[0] = content.length;
         for (int i = 0; i < content.length;) {
@@ -32,9 +36,13 @@ public final class EnvironmentBytes {
     }
 
     public static byte[] decode(float[] encoded, int maxSize) throws IOException {
+        return decode(encoded, maxSize, MAX_COMPRESSED_SIZE);
+    }
+
+    static byte[] decode(float[] encoded, int maxSize, int maxCompressedSize) throws IOException {
         if (encoded.length == 0) throw new IOException("Missing environment payload");
         int length = (int)encoded[0];
-        if (length != encoded[0] || length <= 0 || length > MAX_COMPRESSED_SIZE || encoded.length != 1 + (length + 2) / 3) {
+        if (length != encoded[0] || length <= 0 || length > maxCompressedSize || encoded.length != 1 + (length + 2) / 3) {
             throw new IOException("Invalid environment payload length");
         }
         byte[] content = new byte[length];

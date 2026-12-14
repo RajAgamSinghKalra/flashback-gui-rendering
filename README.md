@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.30**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.31**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Read the 0.43.6+gui.30 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.30-mc26.3)
+[Read the 0.43.6+gui.31 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.31-mc26.3)
 
-The 0.43.6+gui.30 build adds wind, grass contact, trail and leaf replay state. It includes the previous animation, camera, avatar, HUD and Iris work.
+The 0.43.6+gui.31 build adds replay state for ambient particles, rain, wildlife and positional sounds. It includes the previous wind, animation, camera, avatar, HUD and Iris work.
 
 ## Important distribution notice
 
@@ -20,7 +20,7 @@ Flashback is copyright Moulberry. Its [license](LICENSE.md) says **“Do not red
 
 1. Use Minecraft **26.3** on Fabric with a compatible Fabric API and Java runtime. This release was tested with Fabric Loader **0.20.1**, Fabric API **0.169.0+26.3**, and **Java 25**.
 2. Back up your profile and replays. Close Minecraft.
-3. Check out `v0.43.6-gui.30-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.30.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
+3. Check out `v0.43.6-gui.31-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.31.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
 4. Launch the game and enable **Record UI Overlay** in Flashback's recording settings if it is not already enabled. New recordings must contain overlay data for interfaces to appear later.
 
 The prerelease documents the source revision and the tested configuration. The local build is unofficial. Install the add-ons and packs separately.
@@ -98,6 +98,21 @@ Coverage uses local singleplayer with the tested versions and configurations. Ot
 | Windy 1.1.1+26.1 | Recorded native particle spawns with reproducible factory randomness. This bundled build uses standalone wind behavior. Living Wind's coupled motion is a feature of [Windy: Configurable 1.2.1+](https://www.curseforge.com/minecraft/mc-mods/windy-configurable/files/9835171). |
 
 Make a new recording for Group 18 state. Use one grass replacement renderer per profile. The KJ and MC2 stacks use different rendering paths, and simultaneous replacement of the same grass models is outside the verified combinations. Keep the same foliage settings and assets for matching results. Local singleplayer tests included paused and backward seeks and paired 1080p60 exports with shaders off and with iterationRP on Iris 1.11.7, Sodium 0.9.2 and Voxy 0.2.20-beta. The separate Windy: Configurable 1.2.1.1 build also passed the live and replayed Living Wind API check.
+
+## Group 19 ambient particles and sound
+
+| Add-on | Replay handling |
+| --- | --- |
+| Dynamic Surroundings 5.3.0 | Records resolved mist, foam and other supported particle layers plus biome, weather and positional sounds. The mod selects the appropriate soft-particle pipeline for the active renderer. Tested with Architectury 22.0.6. |
+| ImmersiveVFX 2.4.0 | Records the resolved Bedrock particle quads and submits them through the mod’s material and texture renderer. |
+| Particle Rain 4.0.4 | Records rendered rain and impact particles and keeps the original weather simulation available for older recordings. |
+| Ripple 1.2.5 | Captures the positions after Ripple’s displacement, including supported splashes, drips, bubbles and fireflies. |
+| Subtle Effects 1.15.3 | Captures supported particle layers, including waterfall effects, and routes recognized sounds through the recorded soundscape. Tested with Fzzy Config 0.7.7+fix3. |
+| World Alive 1.3.0 | Captures wildlife particles, including their resolved geometry and textures, and records recognized calls and moving sounds. Tested with the shipped 1.3.0 Fabric JAR. |
+
+Make a new recording with the add-ons you want to replay installed. Particle frames cover the recorded camera’s extracted scene. Changing shaders uses the active render pipelines and installed assets. Missing or oversized particle frames use native playback. Mod-specific sky and weather passes remain under the installed mod’s control. Continuous sounds restore their position, gain and pitch after a seek and can restart their audio file from the beginning.
+
+Isolated singleplayer fixtures for all six add-ons completed 1080p60 exports with shaders off and with iterationRP on Iris 1.11.7 and Sodium 0.9.2. The tests covered backward seeks, a mid-event export, a shader switch on the same Particle Rain replay and Dynamic Surroundings audio volume. Weather replacement mods were tested in separate profiles.
 
 ## Compatibility work
 

@@ -4,6 +4,11 @@ import com.moulberry.flashback.IrisShaderCompatibility;
 import com.moulberry.flashback.Flashback;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.moulberry.flashback.visuals.AmbientParticleFrames;
+import net.minecraft.client.Camera;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.state.level.ParticlesRenderState;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.moulberry.flashback.state.EditorState;
 import com.moulberry.flashback.state.EditorStateManager;
@@ -31,6 +36,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ParticleEngine.class)
 public class MixinParticleEngine {
     @Shadow private ClientLevel level;
+
+    @WrapMethod(method = "extract")
+    private void flashback$ambientRenderStates(ParticlesRenderState state, Frustum frustum, Camera camera, float partial,
+                                               Operation<Void> original) {
+        var frame = AmbientParticleFrames.begin(camera);
+        if (frame == null) {
+            original.call(state, frustum, camera, partial);
+            return;
+        }
+        try {
+            original.call(state, frustum, camera, partial);
+        } finally {
+            AmbientParticleFrames.abort();
+        }
+        var editor = EditorStateManager.getCurrent();
+        boolean render = editor == null || editor.replayVisuals.renderParticles
+            || !IrisShaderCompatibility.shouldAllowVisualOverrides("particle extract filter");
+        AmbientParticleFrames.finish(frame, state, render);
+    }
 
     @WrapOperation(method = "makeParticle", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/particle/ParticleProvider;createParticle(Lnet/minecraft/core/particles/ParticleOptions;Lnet/minecraft/client/multiplayer/ClientLevel;DDDDDDLnet/minecraft/util/RandomSource;)Lnet/minecraft/client/particle/Particle;"))
     private Particle flashback$seedWindFactory(ParticleProvider<?> provider, ParticleOptions options, ClientLevel level,

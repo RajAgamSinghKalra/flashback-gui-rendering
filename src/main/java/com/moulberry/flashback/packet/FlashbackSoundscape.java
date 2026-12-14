@@ -34,9 +34,14 @@ public record FlashbackSoundscape(Identifier dimension, @Nullable List<Sound> am
     }
 
     public enum Origin {
-        AMBIENT, DRIP, FOOTSTEPS, SOUNDS;
+        AMBIENT, DRIP, FOOTSTEPS, SOUNDS, SURROUNDINGS, WORLD_ALIVE, SUBTLE_EFFECTS, IMMERSIVE_VFX, PARTICLE_RAIN;
 
         public int bit() { return 1 << this.ordinal(); }
+
+        public boolean tracksActive(SoundInstance sound) {
+            return this == AMBIENT || this.ordinal() >= SURROUNDINGS.ordinal()
+                && (sound.isLooping() || sound instanceof net.minecraft.client.resources.sounds.TickableSoundInstance);
+        }
 
         public static @Nullable Origin identify(SoundInstance sound) {
             var identifier = sound.getIdentifier();
@@ -46,6 +51,11 @@ public record FlashbackSoundscape(Identifier dimension, @Nullable List<Sound> am
             if (className.startsWith("team.creative.ambientsounds.sound.AmbientSound")) return AMBIENT;
             if (namespace.equals("presencefootsteps") || className.startsWith("eu.ha3.presencefootsteps.")) return FOOTSTEPS;
             if (namespace.equals("sounds") || className.startsWith("dev.imb11.sounds.")) return SOUNDS;
+            if (namespace.equals("dsurround") || className.startsWith("org.orecruncher.dsurround.")) return SURROUNDINGS;
+            if (namespace.equals("worldalive") || namespace.equals("cosycritters") || className.startsWith("pigcart.cosycritters.")) return WORLD_ALIVE;
+            if (namespace.equals("subtle_effects") || className.startsWith("einstein.subtle_effects.")) return SUBTLE_EFFECTS;
+            if (namespace.equals("immersivevfx") || className.startsWith("com.shinyflvres.immersivevfx.")) return IMMERSIVE_VFX;
+            if (namespace.equals("particlerain") || className.startsWith("pigcart.particlerain.")) return PARTICLE_RAIN;
             if (namespace.equals("minecraft") && (identifier.getPath().equals("block.pointed_dripstone.drip_water")
                 || identifier.getPath().equals("block.pointed_dripstone.drip_lava"))) return DRIP;
             return null;

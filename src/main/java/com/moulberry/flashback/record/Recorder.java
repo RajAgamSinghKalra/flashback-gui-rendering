@@ -143,6 +143,8 @@ public class Recorder {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     public static final int CHUNK_LENGTH_SECONDS = 5 * 60;
+    private static final int CHUNK_ANIMATION_BYTES = 24 * 1024 * 1024;
+    private int animationBytesInChunk;
 
     private final AsyncReplaySaver asyncReplaySaver;
     private final @Nullable UiOverlayRecorder uiOverlayRecorder;
@@ -553,7 +555,8 @@ public class Recorder {
         boolean writeChunk = close;
         if (minecraft.level != null) {
             boolean finished = this.finishedConfiguration || this.finishedPausing;
-            writeChunk |= this.writtenTicksInChunk >= CHUNK_LENGTH_SECONDS*20 || finished || changedDimensions;
+            writeChunk |= this.writtenTicksInChunk >= CHUNK_LENGTH_SECONDS*20 || this.animationBytesInChunk >= CHUNK_ANIMATION_BYTES
+                || finished || changedDimensions;
         }
 
         if (writeChunk) {
@@ -583,6 +586,7 @@ public class Recorder {
             this.asyncReplaySaver.writeReplayChunk(chunkName, metadata);
 
             this.writtenTicksInChunk = 0;
+            this.animationBytesInChunk = 0;
 
             if (!close) {
                 // When we finish pausing, we write the snapshot as normal packets directly
@@ -706,6 +710,7 @@ public class Recorder {
         if (this.entityAnimationSamples.isEmpty()) return;
         var samples = List.copyOf(this.entityAnimationSamples);
         this.entityAnimationSamples.clear();
+        for (var sample : samples) this.animationBytesInChunk += sample.values().length * Float.BYTES + 48;
         if (this.lastEntityAnimationTimes.size() > 4096) {
             this.lastEntityAnimationTimes.values().removeIf(time -> time < this.writtenTicks - 40);
         }
