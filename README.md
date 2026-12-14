@@ -124,6 +124,8 @@ Isolated singleplayer fixtures for all six add-ons completed 1080p60 exports wit
 | Waylight 1.1.0 with LambDynamicLights 4.13.0 | Restores the lantern on the recorded avatar and supplies its pose, light level and position to the native renderer and LambDynamicLights. |
 | Weather Glass 0.6.2 | Restores rain and snow films using the mod’s active block atlas. The earlier condensation, dust, and wipe paths still carry their own recorded state. |
 
+Verified in isolated Minecraft 26.3 Fabric fixtures with backward seeks, shader switches and 1080p60 exports with shaders off and with iterationRP Alpha 0.8.31 Huj and Aurora on Iris 1.11.7. Traveler’s Lantern passed with an integrated modded server and as a client-only mod on a local vanilla dedicated server. Waylight was verified separately on LambDynamicLights. The earlier distant-player, lighting, glass and particle replay fixtures also passed.
+
 New recordings are required for the added state. Each mod controls its own shader integration. Atmosphere or lantern effects that a mod yields to Iris will follow the installed shader pack during playback. Glass precipitation capture covers films around the recorded player and falls back to native updates when a frame exceeds the replay limit.
 
 Replay markers, the paused camera-path preview, and export text now prepare their GPU buffers before opening a render pass.
