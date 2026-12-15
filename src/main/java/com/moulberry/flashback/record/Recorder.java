@@ -9,6 +9,7 @@ import com.mojang.authlib.properties.PropertyMap;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.datafixers.util.Pair;
 import com.moulberry.flashback.Flashback;
+import com.moulberry.flashback.IgnoredCustomPayloads;
 import com.moulberry.flashback.ModListHelper;
 import com.moulberry.flashback.IrisShaderCompatibility;
 import com.moulberry.flashback.PacketHelper;
@@ -1215,6 +1216,11 @@ public class Recorder {
     }
 
     public void writePacketAsync(Packet<?> packet, ConnectionProtocol phase) {
+        if (packet instanceof ClientboundCustomPayloadPacket custom
+            && IgnoredCustomPayloads.isLiveSessionOnly(custom.payload().type().id())) {
+            return;
+        }
+
         if (!this.readyToWrite()) {
             this.skippedPacketDueToWaitingForWrite = true;
             return;

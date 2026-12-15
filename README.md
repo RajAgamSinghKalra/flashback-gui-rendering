@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.33**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.34**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Read the 0.43.6+gui.33 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.33-mc26.3)
+[Read the 0.43.6+gui.34 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.34-mc26.3)
 
-The 0.43.6+gui.33 build restores Offgrid multiparts and animated terrain displays and prevents RoadWeaver from generating terrain inside a replay. It includes the previous atmosphere, lighting, wind, animation, camera, avatar, HUD and Iris work.
+The 0.43.6+gui.34 build keeps AuthBack authentication messages out of new recordings, including when a server reconfigures an active client. It includes the Offgrid multipart, animated terrain and RoadWeaver fixes from 0.43.6+gui.33 and the earlier rendering and interface compatibility work.
 
 ## Important distribution notice
 
@@ -20,7 +20,7 @@ Flashback is copyright Moulberry. Its [license](LICENSE.md) says **“Do not red
 
 1. Use Minecraft **26.3** on Fabric with a compatible Fabric API and Java runtime. This release was tested with Fabric Loader **0.20.1**, Fabric API **0.169.0+26.3**, and **Java 25**.
 2. Back up your profile and replays. Close Minecraft.
-3. Check out `v0.43.6-gui.33-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.33.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
+3. Check out `v0.43.6-gui.34-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.34.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
 4. Launch the game and enable **Record UI Overlay** in Flashback's recording settings if it is not already enabled. New recordings must contain overlay data for interfaces to appear later.
 
 The prerelease documents the source revision and the tested configuration. The local build is unofficial. Install the add-ons and packs separately.
@@ -146,6 +146,14 @@ The test stack used Minecraft 26.3 with Fabric Loader 0.20.1, Fabric API 0.169.0
 Verified on a disposable loopback server with backward seeks, save and reopen, and 1080p60 exports with shaders off and with iterationRP Alpha 0.8.31 Huj and Aurora. The older Group 3 replay and the Group 20 Smooth Skies fixture also passed seek and export checks.
 
 Replay terrain comes from chunks the recording client received. Voxy still requires compatible cached data or ingested chunks for distant rendering. Its existing LOD cache does not contain a separate terrain snapshot for every tick. Debug erosion counters and other shader packs are outside this verification.
+
+## Group 22 session lifecycle
+
+Tested with AuthBack 1.9.2 on both sides of a local online-mode server, Minecraft 26.3, Fabric Loader 0.20.1, Fabric API 0.169.0+26.3, and Java 25. A signed-in Modrinth client recorded, disconnected, reconnected, and kept recording through an in-session configuration change. Both a dropped connection and clean client shutdown finalized their recordings. A refused reconnect left the recorder idle. The restarted client reopened the interrupted recording, sought backward and forward, and exported at 1080p60 with audio.
+
+During the configuration test, the previous build stored AuthBack's server challenge in the replay. Flashback now excludes AuthBack's session-only payloads when recording and ignores them during playback. Minecraft and AuthBack still handle the live session. The affected older recording still opened and sought correctly. Existing archives are left as recorded. The test did not exercise cached login during a Mojang session-service outage.
+
+The new fixture archives had no AuthBack authentication packets or detected credential strings. Replay metadata did not contain the authenticated player's account name or UUID. Gameplay packets can still identify recorded players, and ordinary local Minecraft server logs can contain player names and UUIDs.
 
 ## Compatibility work
 

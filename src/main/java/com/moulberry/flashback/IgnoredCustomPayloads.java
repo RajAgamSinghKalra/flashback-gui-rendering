@@ -14,6 +14,11 @@ public class IgnoredCustomPayloads {
     private static final Set<Identifier> DEFAULT_IGNORED_IDENTIFIERS = Set.of(
         Identifier.fromNamespaceAndPath("fabric", "recipe_sync")
     );
+    private static final Set<Identifier> LIVE_SESSION_IDENTIFIERS = Set.of(
+        Identifier.fromNamespaceAndPath("authback", "fallback_auth_v1"),
+        Identifier.fromNamespaceAndPath("authback", "sync_s2c_v1"),
+        Identifier.fromNamespaceAndPath("authback", "sync_c2s_v1")
+    );
     private static final Set<Identifier> FORCE_ALLOWED_IDENTIFIERS = Set.of(
         Identifier.fromNamespaceAndPath("do_a_barrel_roll", "roll_sync"),
         Identifier.fromNamespaceAndPath("do_a_barrel_roll", "config_sync"),
@@ -74,7 +79,14 @@ public class IgnoredCustomPayloads {
         }
     }
 
+    public static boolean isLiveSessionOnly(Identifier identifier) {
+        return LIVE_SESSION_IDENTIFIERS.contains(identifier);
+    }
+
     public boolean isIgnored(Identifier identifier) {
+        if (isLiveSessionOnly(identifier)) {
+            return true;
+        }
         if (FORCE_ALLOWED_IDENTIFIERS.contains(identifier)) {
             return false;
         }
