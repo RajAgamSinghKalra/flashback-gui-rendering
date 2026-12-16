@@ -28,6 +28,7 @@ public class MixinSoundEngine {
     @Inject(method = "destroy", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/audio/Library;cleanup()V"))
     public void destroy(CallbackInfo ci) {
         FlashbackAudioManager.invalidateLoadedBuffers();
+        com.moulberry.flashback.compat.ReplayVillagerNews.audioDeviceReloaded();
         ReplaySoundscape.stop(Minecraft.getInstance());
     }
 
@@ -41,6 +42,14 @@ public class MixinSoundEngine {
         } else if (isExportingAudio) {
             cir.setReturnValue(false);
         }
+    }
+
+    @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method = "play",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/SoundBufferLibrary;getStream(Lnet/minecraft/resources/Identifier;Z)Ljava/util/concurrent/CompletableFuture;"))
+    private java.util.concurrent.CompletableFuture<net.minecraft.client.sounds.AudioStream> flashback$seekDialogueStream(
+        net.minecraft.client.sounds.SoundBufferLibrary library, net.minecraft.resources.Identifier id, boolean loop,
+        com.llamalad7.mixinextras.injector.wrapoperation.Operation<java.util.concurrent.CompletableFuture<net.minecraft.client.sounds.AudioStream>> original) {
+        return com.moulberry.flashback.compat.ReplayVillagerNews.seekStream(original.call(library, id, loop));
     }
 
     @Inject(method = "play", at = @At("HEAD"), cancellable = true)

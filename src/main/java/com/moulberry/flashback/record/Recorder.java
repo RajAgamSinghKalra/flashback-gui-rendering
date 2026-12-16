@@ -229,6 +229,8 @@ public class Recorder {
         this.metadata.modVersions = ModListHelper.calculateModList();
         this.metadata.resourcePacks = new java.util.ArrayList<>(Minecraft.getInstance().getResourcePackRepository().getSelectedIds());
         this.metadata.irisShaderPack = com.moulberry.flashback.IrisShaderCompatibility.captureShaderPackName();
+        this.metadata.immersedModTimeline = true;
+        this.metadata.sprezBlockyTerrain = com.moulberry.flashback.compat.SprezReplayTerrain.captureMode(Minecraft.getInstance());
         this.metadata.voxyWorldId = com.moulberry.flashback.compat.ReplayVoxyStorage.captureWorldId(Minecraft.getInstance().level);
         if (FabricLoader.getInstance().isModLoaded("waveycapes")) {
             this.metadata.waveyCapeWindPhase = (int) Math.floorMod(System.currentTimeMillis(), 3240L);

@@ -4,13 +4,13 @@ This is an **experimental, AI-assisted, unofficial modification** of [Flashback 
 
 # Flashback with All GUI Rendering
 
-**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.34**
+**Minecraft 26.3 · Fabric · experimental build 0.43.6+gui.36**
 
 Record gameplay, replay it, and export video with recorded interfaces such as inventories and containers. You can change shaders and resource packs before exporting. This build adds features to Flashback; it is not an official Flashback release and is not endorsed by its creator.
 
-[Read the 0.43.6+gui.34 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.34-mc26.3)
+[Read the 0.43.6+gui.36 prerelease notes for Minecraft 26.3](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/releases/tag/v0.43.6-gui.36-mc26.3)
 
-The 0.43.6+gui.34 build keeps AuthBack authentication messages out of new recordings, including when a server reconfigures an active client. It includes the Offgrid multipart, animated terrain and RoadWeaver fixes from 0.43.6+gui.33 and the earlier rendering and interface compatibility work.
+The 0.43.6+gui.36 build adds replay support for Playful Cats, Villager News, Voxy SeedGen and Sprez’s Realistic Terrain Generator. It also fixes an audio queue race when starting a video export. Earlier camera, interface, terrain and AuthBack compatibility is included.
 
 ## Important distribution notice
 
@@ -20,7 +20,7 @@ Flashback is copyright Moulberry. Its [license](LICENSE.md) says **“Do not red
 
 1. Use Minecraft **26.3** on Fabric with a compatible Fabric API and Java runtime. This release was tested with Fabric Loader **0.20.1**, Fabric API **0.169.0+26.3**, and **Java 25**.
 2. Back up your profile and replays. Close Minecraft.
-3. Check out `v0.43.6-gui.34-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.34.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
+3. Check out `v0.43.6-gui.36-mc26.3`. Run `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS with JDK 25. Copy the built `merged-0.43.6+gui.36.jar` from `build/libs` to the profile's `mods` folder. Remove or disable any other Flashback JAR first because both use the same `flashback` mod ID.
 4. Launch the game and enable **Record UI Overlay** in Flashback's recording settings if it is not already enabled. New recordings must contain overlay data for interfaces to appear later.
 
 The prerelease documents the source revision and the tested configuration. The local build is unofficial. Install the add-ons and packs separately.
@@ -154,6 +154,19 @@ Tested with AuthBack 1.9.2 on both sides of a local online-mode server, Minecraf
 During the configuration test, the previous build stored AuthBack's server challenge in the replay. Flashback now excludes AuthBack's session-only payloads when recording and ignores them during playback. Minecraft and AuthBack still handle the live session. The affected older recording still opened and sought correctly. Existing archives are left as recorded. The test did not exercise cached login during a Mojang session-service outage.
 
 The new fixture archives had no AuthBack authentication packets or detected credential strings. Replay metadata did not contain the authenticated player's account name or UUID. Gameplay packets can still identify recorded players, and ordinary local Minecraft server logs can contain player names and UUIDs.
+
+## Playful Cats, Villager News, Voxy SeedGen and Sprez terrain
+
+| Mod tested | Replay support |
+| --- | --- |
+| Playful Cats 1.1.2+26.3-compat-test | Records cat and kitten animation triggers and pose samples, and restores them using replay time after seeking. |
+| Villager News 1.3.5+local.26.3 | Restores dialogue gestures and subtitles. Positional dialogue audio resumes at the recorded point when playback or export starts mid-line. |
+| Voxy SeedGen 0.3.1 | Suspends seed generation in replays and keeps seed-sharing packets out of new recordings. Voxy can still use recorded chunks and matching saved LODs. |
+| Sprez’s Realistic Terrain Generator 1.0.2+26.3.immersed.1 | Preserves dimension height and blocky or smooth terrain mode after reopening a replay or seeking. The Sprez overworld uses Voxy’s actual chunk data and matching saved LODs. |
+
+The local test checked adult and kitten poses, subtitles, mid-line audio, and block data at Y=384 in a 1,088-block Sprez dimension after a cold reopen and forward and backward seeks. Two 1080p60 exports with audio passed. The shaders-off export hid the GUI. The iterationRP export kept the GUI visible and included the dialogue subtitle. The test used Voxy 0.2.20-beta, Sodium 0.9.3-beta.1 and Iris 1.11.7.
+
+Make a new recording to capture the added tracks. The verified scope is the tested singleplayer scene with the listed mods. Fast seed sampling remains available in supported noise-based worlds. Voxy’s saved LOD cache reflects its stored terrain at each location. Install the companion mods and packs separately.
 
 ## Compatibility work
 

@@ -759,6 +759,8 @@ public class Flashback implements ModInitializer, ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(minecraft -> {
             updateIsInReplay();
+            com.moulberry.flashback.compat.SprezReplayTerrain.restore(minecraft);
+            com.moulberry.flashback.compat.ReplayVillagerNews.update(minecraft);
 
             AccurateEntityPositionHandler.tick();
             CameraStateHandler.tick();

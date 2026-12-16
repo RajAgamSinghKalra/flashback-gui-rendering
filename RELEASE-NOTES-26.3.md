@@ -1,25 +1,26 @@
-# Flashback with All GUI Rendering — 26.3 experimental 1
+# Flashback 0.43.6+gui.36 for Minecraft 26.3
 
-**VIBECODED / AI-ASSISTED.** An unofficial modification of Flashback by Moulberry. More testing is required; this name is an aspiration, not a guarantee that all interfaces render correctly.
+This experimental source prerelease targets Minecraft 26.3 on Fabric. It includes the earlier camera, interface, terrain and AuthBack work.
 
-**Target:** Minecraft 26.3, Fabric. Tested locally with Fabric Loader 0.19.5, Fabric API 0.163.0+26.3, Java 25, Iris/Sodium and the edited iterationRP shader.
+## Compatibility
 
-## Changes
+- **Playful Cats 1.1.2+26.3-compat-test** records animation triggers and pose samples. Preview and export use replay time to restore adult and kitten poses when seeking.
+- **Villager News 1.3.5+local.26.3** restores dialogue gestures, subtitles and positional voice audio. Starting playback or export mid-line resumes the audio at the recorded position.
+- **Voxy SeedGen 0.3.1** keeps seed generation and seed-sharing packets out of replay sessions. Voxy can load recorded chunks and matching saved LODs. Fast seed sampling remains available in supported noise-based worlds.
+- **Sprez’s Realistic Terrain Generator 1.0.2+26.3.immersed.1** preserves the recorded dimension height and terrain mode on replay reopen and seek. In the Sprez overworld, Voxy uses actual chunks and matching saved LODs.
 
-- Records GUI layers and cursor data for replay and export, including tested inventory, container and pause screens. Overlays use recorded pixels, so quality and frame cadence depend on the original capture.
-- Allows resource pack selection in the replay editor and warns about differences in recorded pack IDs/order.
-- Adds camera and camera-mod state capture, paused-screen camera sampling, packet timing diagnostics and optional camera adapters.
-- Adds EMF export-warm-up timing handling and conservative Iris-compatible overlay rendering.
-- Corrects UI clear-event ordering and the No GUI renderer path that previously skipped Minecraft's frame cleanup; improves export progress and readback cleanup.
+This build fixes an audio queue race during the switch to the export device. It also queues Voxy HUD messages outside the active world render pass.
 
-## Validation and known issues
+## Verification
 
-In an isolated profile, two No GUI and one GUI-enabled shader exports completed at 1080p/60 FPS and decoded without errors. A test pause menu appeared and disappeared as expected. The new recording reported zero dropped UI encode jobs; dedicated GPU memory was stable at roughly 1.7–1.8 GiB during these short tests. These observations do not prove correctness for every replay, mod, GPU or long session.
+Tested in a disposable singleplayer copy of the modpack with Fabric Loader 0.20.1, Fabric API 0.169.0+26.3, Java 25, Voxy 0.2.20-beta, Sodium 0.9.3-beta.1 and Iris 1.11.7. The test recorded adult and kitten animations and a Villager News line in a Sprez world. It checked a cold reopen, forward and backward seeks, the same paused pose after rewinding, and mid-line audio.
 
-Export still recorded 3–4 unavailable camera checks near the start. Iris shader safety suppresses some camera and visual overrides. Distant terrain flickering is unresolved, and the progress display was sampled rather than continuously captured. Multiplayer, fast movement, barrel rolls, seeking, screen types and other mod combinations need more testing.
+Both 1920 × 1080, 60 FPS H.264/AAC exports decoded across 189 frames. One ran with shaders off and the GUI hidden. The iterationRP export had the GUI enabled and showed the dialogue subtitle. The Sprez test retained the 1,088-block dimension height and a recorded block at Y=384.
 
-For compatibility details and installation, see [README.md](README.md). If you find a problem, please share reproduction steps and relevant versions with this fork's maintainer; please review any logs or replay files for private information first. Thank you for testing!
+These checks cover the listed builds and the local test scene. Long recordings, multiplayer and other shader stacks still need testing. Make a new recording to capture the added tracks. Install the companion mods, resource packs and shaderpack separately.
 
-## Distribution and credits
+## Build and report issues
 
-Original Flashback is copyright Moulberry. The upstream [LICENSE.md](LICENSE.md) states **“Do not redistribute.”** Check the rights holder's permissions before redistributing. This is not an official Flashback release.
+Build from this tag with JDK 25. Use `gradlew.bat build` on Windows or `./gradlew build` on Linux or macOS. The local build writes `build/libs/merged-0.43.6+gui.36.jar`. See the [README](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/blob/v0.43.6-gui.36-mc26.3/README.md) and [upstream license](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/blob/v0.43.6-gui.36-mc26.3/LICENSE.md).
+
+If you find a problem, please share reproduction steps and the exact mod and shader versions. Thank you for testing. [Report an issue](https://github.com/RajAgamSinghKalra/flashback-gui-rendering/issues)

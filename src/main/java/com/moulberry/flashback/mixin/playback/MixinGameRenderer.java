@@ -99,6 +99,8 @@ public abstract class MixinGameRenderer {
 
     @WrapMethod(method = "extract")
     private void flashback$useRecordedSkyDuringExtraction(DeltaTracker tracker, boolean renderLevel, Operation<Void> original) {
+        com.moulberry.flashback.compat.SprezReplayTerrain.beforeFrame(this.minecraft);
+        com.moulberry.flashback.compat.ReplayVillagerNews.update(this.minecraft);
         try (var sky = ReplaySkyState.prepare()) {
             original.call(tracker, renderLevel);
         }

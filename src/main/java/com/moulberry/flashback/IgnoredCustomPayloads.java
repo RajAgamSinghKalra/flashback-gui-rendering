@@ -80,7 +80,7 @@ public class IgnoredCustomPayloads {
     }
 
     public static boolean isLiveSessionOnly(Identifier identifier) {
-        return LIVE_SESSION_IDENTIFIERS.contains(identifier);
+        return LIVE_SESSION_IDENTIFIERS.contains(identifier) || identifier.getNamespace().equals("voxyseedgen");
     }
 
     public boolean isIgnored(Identifier identifier) {

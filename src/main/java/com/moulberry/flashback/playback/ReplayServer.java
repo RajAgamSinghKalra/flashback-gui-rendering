@@ -744,7 +744,9 @@ public class ReplayServer extends IntegratedServer {
             try {
                 var id = custom.payload().type().id();
                 this.ignoredCustomPayloads.setFromConfigString(Flashback.getConfig().advanced.ignoredCustomPayloads);
-                if (this.ignoredCustomPayloads.isIgnored(id)) {
+                if (this.ignoredCustomPayloads.isIgnored(id)
+                    || this.metadata.immersedModTimeline && (id.getNamespace().equals("playfulcats") && id.getPath().equals("cat_anim")
+                    || id.getNamespace().equals("villager-news-addon-port") && id.getPath().equals("dialogue_animation"))) {
                     return;
                 }
                 if (com.moulberry.flashback.compat.ReplayOffgrid.loaded() && id.getNamespace().equals("offgrid")) {

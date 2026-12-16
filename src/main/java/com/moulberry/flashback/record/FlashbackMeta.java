@@ -40,6 +40,8 @@ public class FlashbackMeta {
     public List<String> resourcePacks = null;
     // Null in old replays, empty if shaders were off when recording began.
     public @Nullable String irisShaderPack = null;
+    public boolean immersedModTimeline;
+    public @Nullable Boolean sprezBlockyTerrain;
     public @Nullable String voxyWorldId = null;
     public Set<Identifier> recordedParticleTypes = Set.of();
     public int recordedSoundOrigins;
@@ -86,6 +88,8 @@ public class FlashbackMeta {
         if (this.irisShaderPack != null) {
             meta.addProperty("irisShaderPack", this.irisShaderPack);
         }
+        if (this.immersedModTimeline) meta.addProperty("immersedModTimeline", true);
+        if (this.sprezBlockyTerrain != null) meta.addProperty("sprezBlockyTerrain", this.sprezBlockyTerrain);
         if (this.voxyWorldId != null) {
             meta.addProperty("voxyWorldId", this.voxyWorldId);
         }
@@ -213,6 +217,13 @@ public class FlashbackMeta {
                 flashbackMeta.irisShaderPack = name;
             }
         }
+        var terrainMode = meta.get("sprezBlockyTerrain");
+        if (terrainMode != null && terrainMode.isJsonPrimitive() && terrainMode.getAsJsonPrimitive().isBoolean()) {
+            flashbackMeta.sprezBlockyTerrain = terrainMode.getAsBoolean();
+        }
+        var modTimeline = meta.get("immersedModTimeline");
+        flashbackMeta.immersedModTimeline = modTimeline != null && modTimeline.isJsonPrimitive()
+            && modTimeline.getAsJsonPrimitive().isBoolean() && modTimeline.getAsBoolean();
         var voxyId = meta.get("voxyWorldId");
         if (voxyId != null && voxyId.isJsonPrimitive() && voxyId.getAsJsonPrimitive().isString()
                 && com.moulberry.flashback.compat.ReplayVoxyStorage.isWorldId(voxyId.getAsString())) {
